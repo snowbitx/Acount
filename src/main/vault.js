@@ -485,10 +485,11 @@ class VaultStore {
           username: account.environments[0]?.username || "",
           website: account.environments[0]?.website || "",
           notes: account.notes,
-          environments: account.environments.map(({ id, label, username, website }) => ({
+          environments: account.environments.map(({ id, label, username, password, website }) => ({
             id,
             label,
             username,
+            password,
             website,
           })),
           environmentCount: account.environments.length,

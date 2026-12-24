@@ -1190,7 +1190,7 @@ textarea::placeholder {
   white-space: nowrap;
 }
 
-.password-code.revealed {
+.password-code.visible {
   letter-spacing: 0;
 }
 

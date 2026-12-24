@@ -129,9 +129,14 @@ async function readTouchIdBlob() {
 }
 
 async function getTouchIdState() {
-  const supported = await touchIdSupported();
-  const blob = await readTouchIdBlob();
-  return { supported, enabled: supported && Boolean(blob) };
+  const [supported, preferences] = await Promise.all([touchIdSupported(), readPreferences()]);
+  const blob = preferences.touchIdBlob;
+  return {
+    supported,
+    enabled:
+      supported && typeof blob === "string" && blob.length > 0 && blob.length <= 8192,
+    autoEnable: supported && preferences.touchIdAutoEnable !== false,
+  };
 }
 
 async function promptTouchId(reason) {
@@ -146,7 +151,10 @@ async function storeCurrentSessionKeyForTouchId() {
   const key = store.getSessionKey();
   try {
     const encrypted = await safeStorage.encryptStringAsync(key.toString("base64"));
-    await updatePreferences({ touchIdBlob: encrypted.toString("base64") });
+    await updatePreferences({
+      touchIdBlob: encrypted.toString("base64"),
+      touchIdAutoEnable: true,
+    });
   } finally {
     key.fill(0);
   }
@@ -247,7 +255,7 @@ function registerIpcHandlers() {
   registerHandler("preferences:set-theme", (theme) => writeThemePreference(theme));
 
   registerHandler("vault:create", async (password) => {
-    await clearTouchIdCredential();
+    await updatePreferences({ touchIdBlob: null, touchIdAutoEnable: true });
     await store.create(password);
     resetAutoLock();
     return { accounts: store.listAccounts(), touchId: await getTouchIdState() };
@@ -286,7 +294,7 @@ function registerIpcHandlers() {
     if (confirmation !== "重置") {
       throw new VaultError("INVALID_INPUT", "请输入“重置”确认删除。");
     }
-    await clearTouchIdCredential();
+    await updatePreferences({ touchIdBlob: null, touchIdAutoEnable: true });
     await store.reset();
     lockVault("reset");
     return true;
@@ -303,7 +311,7 @@ function registerIpcHandlers() {
   });
 
   registerHandler("touch-id:disable", async () => {
-    await clearTouchIdCredential();
+    await updatePreferences({ touchIdBlob: null, touchIdAutoEnable: false });
     return getTouchIdState();
   });
 

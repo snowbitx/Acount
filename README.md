@@ -8,11 +8,11 @@
 - 一个账号下可保存多个环境（如开发、测试、生产），每个环境拥有独立的用户名、密码和网站
 - 记录账号名称、环境凭据和备注
 - 搜索、新增、编辑和删除账号
-- 复制用户名/密码；密码显示 15 秒后自动隐藏
+- 密码默认显示，可点击眼睛图标隐藏；支持一键复制
 - 复制敏感内容 30 秒后自动清理剪贴板
 - 10 分钟无操作或系统锁屏/休眠时自动上锁
 - 浅色 / 深色主题切换，并记住选择
-- macOS 可选 Touch ID 解锁，主密码始终作为备用方式
+- macOS 默认自动引导启用 Touch ID 解锁，无需手动点击启用；关闭后主密码始终可用
 - 导出和恢复加密备份，方便在 Mac 与 Windows 之间迁移
 
 所有数据只保存在本机，不联网、不云同步。保险库文件使用 `scrypt` 派生密钥和 `AES-256-GCM` 加密；主密码不会写入磁盘。macOS 上启用 Touch ID 后，设备解锁密钥由系统 Keychain/`safeStorage` 加密保存，并在每次指纹解锁前要求 Touch ID 验证。**主密码遗失后无法找回。**
@@ -30,7 +30,7 @@ pnpm test
 - macOS：`~/Library/Application Support/Acount/vault.json`
 - Windows：`%APPDATA%\Acount\vault.json`
 
-同目录的 `preferences.json` 只保存主题选择与（启用时的）加密后的设备解锁凭据。
+同目录的 `preferences.json` 只保存主题、Touch ID 偏好与（启用时的）加密后的设备解锁凭据。
 
 ## 打包
 
@@ -45,8 +45,8 @@ pnpm dist:win
 推送到 `v*` 标签时，GitHub Actions 会在 macOS 与 Windows runner 上分别构建，并创建 GitHub Release：
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
 未配置 Apple Developer ID 或 Windows 代码签名证书时，系统可能提示应用来自未认证开发者；首次打开需在系统设置中允许。仓库中绝不提交个人 `vault.json`。

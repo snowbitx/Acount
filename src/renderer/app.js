@@ -7,12 +7,13 @@ const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selec
 const state = {
   screen: "loading",
   theme: "light",
-  touchId: { supported: false, enabled: false },
+  touchId: { supported: false, enabled: false, autoEnable: true },
+  touchIdAutoAttempted: false,
   accounts: [],
   query: "",
   editingId: null,
   environmentDrafts: [],
-  revealed: null,
+  hiddenPasswords: new Set(),
   busy: false,
   lastActivitySent: 0,
   toastTimer: null,
@@ -200,8 +201,39 @@ function setTouchIdState(touchId) {
   state.touchId = {
     supported: Boolean(touchId && touchId.supported),
     enabled: Boolean(touchId && touchId.enabled),
+    autoEnable: Boolean(touchId && touchId.autoEnable),
   };
   updateTouchIdUi();
+}
+
+async function maybeAutoEnableTouchId() {
+  if (
+    state.touchIdAutoAttempted ||
+    !state.touchId.supported ||
+    state.touchId.enabled ||
+    !state.touchId.autoEnable
+  ) {
+    return;
+  }
+  state.touchIdAutoAttempted = true;
+  try {
+    const nextState = await window.acount.touchId.enable();
+    setTouchIdState(nextState);
+    if (nextState.enabled) {
+      showToast("已默认启用 Touch ID 解锁");
+    }
+  } catch (error) {
+    if (error.code === "TOUCH_ID_FAILED") {
+      try {
+        const nextState = await window.acount.touchId.disable();
+        setTouchIdState(nextState);
+      } catch {
+        // Keep the current fingerprint-preference state if it cannot be updated.
+      }
+      return;
+    }
+    showToast(error.message || "Touch ID 自动启用失败，可稍后手动开启。");
+  }
 }
 
 function updateStrength(input, target) {
@@ -235,14 +267,8 @@ function closeAllDialogs() {
   $$("dialog[open]").forEach((dialog) => dialog.close());
 }
 
-function clearReveal() {
-  if (state.revealed && state.revealed.timer) {
-    clearTimeout(state.revealed.timer);
-  }
-  if (state.revealed) {
-    state.revealed.value = null;
-  }
-  state.revealed = null;
+function clearHiddenPasswords() {
+  state.hiddenPasswords.clear();
 }
 
 function setPasswordVisibility(input, button, visible) {
@@ -374,7 +400,7 @@ function renderEnvironmentEditors() {
 }
 
 function clearSensitiveUi() {
-  clearReveal();
+  clearHiddenPasswords();
   closeAllDialogs();
   state.accounts = [];
   state.query = "";
@@ -419,7 +445,7 @@ function showLock() {
 }
 
 function showVault(accounts) {
-  clearReveal();
+  clearHiddenPasswords();
   state.accounts = Array.isArray(accounts) ? accounts : [];
   state.query = "";
   elements.searchInput.value = "";
@@ -469,39 +495,14 @@ function filteredAccounts() {
   );
 }
 
-function hideReveal() {
-  clearReveal();
-  if (state.screen === "vault") {
-    renderAccounts();
+function togglePasswordVisibility(accountId, environmentId) {
+  const key = `${accountId}:${environmentId}`;
+  if (state.hiddenPasswords.has(key)) {
+    state.hiddenPasswords.delete(key);
+  } else {
+    state.hiddenPasswords.add(key);
   }
-}
-
-async function toggleReveal(accountId, environmentId) {
-  if (
-    state.revealed &&
-    state.revealed.accountId === accountId &&
-    state.revealed.environmentId === environmentId
-  ) {
-    hideReveal();
-    return;
-  }
-  hideReveal();
-  try {
-    const account = await window.acount.accounts.get(accountId);
-    const environment = account.environments.find((item) => item.id === environmentId);
-    if (!environment) {
-      throw new Error("没有找到这个环境。");
-    }
-    state.revealed = {
-      accountId,
-      environmentId,
-      value: environment.password,
-      timer: setTimeout(hideReveal, 15 * 1000),
-    };
-    renderAccounts();
-  } catch (error) {
-    showToast(error.message || "无法显示密码。");
-  }
+  renderAccounts();
 }
 
 async function copyAccountField(accountId, environmentId, field) {
@@ -577,26 +578,26 @@ function buildAccountCard(account) {
     }
 
     const passwordRow = createElement("div", "password-row");
-    const isRevealed =
-      state.revealed &&
-      state.revealed.accountId === account.id &&
-      state.revealed.environmentId === environment.id;
+    const passwordKey = `${account.id}:${environment.id}`;
+    const isHidden = state.hiddenPasswords.has(passwordKey);
     const passwordCode = createElement(
       "code",
-      `password-code${isRevealed ? " revealed" : ""}`,
-      isRevealed ? state.revealed.value || "未填写密码" : "••••••••••••",
+      `password-code${isHidden ? "" : " visible"}`,
+      isHidden ? "••••••••••••" : environment.password || "未填写密码",
     );
-    const revealButton = createElement("button", "icon-btn");
-    revealButton.type = "button";
-    revealButton.title = isRevealed ? "隐藏密码" : "显示 15 秒";
-    revealButton.setAttribute(
+    const visibilityButton = createElement("button", "icon-btn");
+    visibilityButton.type = "button";
+    visibilityButton.title = isHidden ? "显示密码" : "隐藏密码";
+    visibilityButton.setAttribute(
       "aria-label",
-      isRevealed
-        ? `隐藏 ${account.name} / ${environment.label} 的密码`
-        : `显示 ${account.name} / ${environment.label} 的密码`,
+      isHidden
+        ? `显示 ${account.name} / ${environment.label} 的密码`
+        : `隐藏 ${account.name} / ${environment.label} 的密码`,
     );
-    revealButton.append(icon(isRevealed ? "eye-off" : "eye"));
-    revealButton.addEventListener("click", () => toggleReveal(account.id, environment.id));
+    visibilityButton.append(icon(isHidden ? "eye-off" : "eye"));
+    visibilityButton.addEventListener("click", () =>
+      togglePasswordVisibility(account.id, environment.id),
+    );
 
     const copyPasswordButton = createElement("button", "copy-password-btn");
     copyPasswordButton.type = "button";
@@ -604,7 +605,7 @@ function buildAccountCard(account) {
     copyPasswordButton.addEventListener("click", () =>
       copyAccountField(account.id, environment.id, "password"),
     );
-    passwordRow.append(passwordCode, revealButton, copyPasswordButton);
+    passwordRow.append(passwordCode, visibilityButton, copyPasswordButton);
     environmentRow.append(environmentHead, usernameRow, passwordRow);
     environments.append(environmentRow);
   }
@@ -782,6 +783,7 @@ function bindEvents() {
       setTouchIdState(result.touchId);
       showVault(result.accounts);
       showToast("本地保险库已创建");
+      void maybeAutoEnableTouchId();
     } catch (error) {
       showError(elements.setupError, error.message || "创建失败，请重试。");
     } finally {
@@ -803,6 +805,7 @@ function bindEvents() {
       elements.unlockForm.reset();
       setTouchIdState(result.touchId);
       showVault(result.accounts);
+      void maybeAutoEnableTouchId();
     } catch (error) {
       showError(elements.unlockError, error.message || "解锁失败，请重试。");
       elements.unlockPassword.select();
@@ -864,7 +867,12 @@ function bindEvents() {
     setBusy(elements.confirmResetBtn, true, "正在清除…");
     try {
       await window.acount.vault.reset("重置");
-      setTouchIdState({ supported: state.touchId.supported, enabled: false });
+      state.touchIdAutoAttempted = false;
+      setTouchIdState({
+        supported: state.touchId.supported,
+        enabled: false,
+        autoEnable: true,
+      });
       closeDialog(elements.resetDialog);
       showSetup();
       showToast("本地保险库已清除");
@@ -951,6 +959,7 @@ function bindEvents() {
         : await window.acount.accounts.create(input);
       closeDialog(elements.accountDialog);
       state.accounts = accounts;
+      clearHiddenPasswords();
       renderAccounts();
       showToast(wasEditing ? "账号已更新" : "账号已保存");
     } catch (error) {
@@ -977,11 +986,9 @@ function bindEvents() {
     setBusy(elements.deleteAccountBtn, true, "正在删除…");
     try {
       const accounts = await window.acount.accounts.remove(idToDelete);
-      if (state.revealed && state.revealed.accountId === idToDelete) {
-        clearReveal();
-      }
       closeDialog(elements.accountDialog);
       state.accounts = accounts;
+      clearHiddenPasswords();
       renderAccounts();
       showToast("账号已删除");
     } catch (error) {
@@ -1031,6 +1038,10 @@ function bindEvents() {
           ? "主密码已更新，请重新启用 Touch ID 解锁"
           : "主密码已更新",
       );
+      if (touchIdWasEnabled && !state.touchId.enabled) {
+        state.touchIdAutoAttempted = false;
+        void maybeAutoEnableTouchId();
+      }
     } catch (error) {
       showError(elements.passwordError, error.message || "更新失败，请重试。");
     } finally {
@@ -1067,6 +1078,7 @@ function bindEvents() {
       closeDialog(elements.importDialog);
       showVault(result.accounts);
       showToast("加密备份已恢复");
+      void maybeAutoEnableTouchId();
     } catch (error) {
       showError(elements.importError, error.message || "恢复失败，请检查主密码或备份文件。");
       elements.importPassword.select();

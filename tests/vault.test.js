@@ -51,6 +51,7 @@ test("unlocks, searches and persists accounts across instances", async (t) => {
   assert.equal(all.length, 2);
   assert.equal(all.some((item) => item.password), false);
   assert.equal(all.every((item) => Array.isArray(item.environments)), true);
+  assert.equal(all.some((item) => item.environments.some((environment) => environment.password)), true);
   assert.equal(reopened.listAccounts("github").length, 1);
   const github = reopened.getAccount(all.find((item) => item.name === "GitHub").id);
   assert.equal(github.environments[0].label, "默认环境");
@@ -143,7 +144,10 @@ test("supports multiple environments with separate credentials", async (t) => {
     notes: "不同环境使用不同账号",
   });
   assert.equal(list[0].environmentCount, 3);
-  assert.equal(list[0].environments.some((item) => item.password), false);
+  assert.equal(
+    list[0].environments.find((item) => item.label === "生产环境").password,
+    "prod-password",
+  );
 
   const account = store.getAccount(list[0].id);
   assert.deepEqual(
