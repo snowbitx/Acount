@@ -21,6 +21,7 @@ const IV_BYTES = 12;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_ACCOUNTS = 10000;
 const MAX_ENVIRONMENTS = 20;
+const MAX_WEBSITES = 500;
 const AAD = Buffer.from("acount:vault-format:v1", "utf8");
 
 class VaultError extends Error {
@@ -148,6 +149,50 @@ function normalizeStoredAccount(account) {
   };
 }
 
+function normalizeWebsiteUrl(value) {
+  let raw = validateText(value, "网站链接", 2048, { required: true });
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
+    raw = `https://${raw}`;
+  }
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new VaultError("INVALID_INPUT", "请输入有效的网站链接。");
+  }
+  if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) {
+    throw new VaultError("INVALID_INPUT", "网站链接只支持 http 或 https。");
+  }
+  return parsed.toString();
+}
+
+function normalizeWebsiteInput(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new VaultError("INVALID_INPUT", "网站信息格式不正确。");
+  }
+  return {
+    title: validateText(input.title, "网站标题", 120, { required: true }),
+    url: normalizeWebsiteUrl(input.url),
+    purpose: validateText(input.purpose, "网站用途", 2000),
+  };
+}
+
+function normalizeStoredWebsite(website) {
+  if (!website || typeof website !== "object") {
+    throw new VaultError("INVALID_VAULT", "保险库中的网站信息已损坏。");
+  }
+  if (typeof website.id !== "string" || website.id.length < 8 || website.id.length > 80) {
+    throw new VaultError("INVALID_VAULT", "保险库中的网站 ID 无效。");
+  }
+  const normalized = normalizeWebsiteInput(website);
+  return {
+    id: website.id,
+    ...normalized,
+    createdAt: typeof website.createdAt === "string" ? website.createdAt : new Date(0).toISOString(),
+    updatedAt: typeof website.updatedAt === "string" ? website.updatedAt : new Date(0).toISOString(),
+  };
+}
+
 function validateVault(vault) {
   if (!vault || typeof vault !== "object" || vault.version !== FORMAT_VERSION) {
     throw new VaultError("INVALID_VAULT", "保险库版本不受支持或内容已损坏。");
@@ -164,9 +209,42 @@ function validateVault(vault) {
     seen.add(normalized.id);
     return normalized;
   });
+  const accountIds = new Set(accounts.map((account) => account.id));
+  const seenOrder = new Set();
+  const accountOrder = [];
+  if (Array.isArray(vault.accountOrder)) {
+    for (const id of vault.accountOrder) {
+      if (typeof id === "string" && accountIds.has(id) && !seenOrder.has(id)) {
+        seenOrder.add(id);
+        accountOrder.push(id);
+      }
+    }
+  }
+  const missingAccounts = accounts
+    .filter((account) => !seenOrder.has(account.id))
+    .sort((first, second) => second.updatedAt.localeCompare(first.updatedAt));
+  accountOrder.push(...missingAccounts.map((account) => account.id));
+
+  if (vault.websites !== undefined && !Array.isArray(vault.websites)) {
+    throw new VaultError("INVALID_VAULT", "保险库中的网站列表已损坏。");
+  }
+  if (Array.isArray(vault.websites) && vault.websites.length > MAX_WEBSITES) {
+    throw new VaultError("INVALID_VAULT", "保险库中的网站数量超过上限。");
+  }
+  const seenWebsites = new Set();
+  const websites = (vault.websites || []).map((website) => {
+    const normalized = normalizeStoredWebsite(website);
+    if (seenWebsites.has(normalized.id)) {
+      throw new VaultError("INVALID_VAULT", "保险库中存在重复网站。");
+    }
+    seenWebsites.add(normalized.id);
+    return normalized;
+  });
   return {
     version: FORMAT_VERSION,
     accounts,
+    accountOrder,
+    websites,
   };
 }
 
@@ -357,10 +435,6 @@ async function atomicWrite(filePath, data) {
   }
 }
 
-function sortAccounts(accounts) {
-  return accounts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-}
-
 class VaultStore {
   constructor(filePath) {
     this.filePath = filePath;
@@ -407,7 +481,12 @@ class VaultStore {
     const normalized = normalizeMasterPassword(password);
     const salt = crypto.randomBytes(SALT_BYTES);
     const key = await deriveKey(normalized, salt);
-    const vault = { version: FORMAT_VERSION, accounts: [] };
+    const vault = {
+      version: FORMAT_VERSION,
+      accounts: [],
+      accountOrder: [],
+      websites: [],
+    };
     const envelope = encryptVault(vault, key, salt);
     try {
       await atomicWrite(this.filePath, JSON.stringify(envelope, null, 2));
@@ -460,43 +539,46 @@ class VaultStore {
   listAccounts(query = "") {
     this.requireUnlocked();
     const needle = typeof query === "string" ? query.trim().toLocaleLowerCase() : "";
-    return sortAccounts(
-      this.vault.accounts
-        .filter((account) => {
-          if (!needle) {
-            return true;
-          }
-          return [
-            account.name,
-            account.notes,
-            ...account.environments.flatMap((environment) => [
-              environment.label,
-              environment.username,
-              environment.website,
-            ]),
-          ]
-            .join("\n")
-            .toLocaleLowerCase()
-            .includes(needle);
-        })
-        .map((account) => ({
-          id: account.id,
-          name: account.name,
-          username: account.environments[0]?.username || "",
-          website: account.environments[0]?.website || "",
-          notes: account.notes,
-          environments: account.environments.map(({ id, label, username, password, website }) => ({
-            id,
-            label,
-            username,
-            password,
-            website,
-          })),
-          environmentCount: account.environments.length,
-          createdAt: account.createdAt,
-          updatedAt: account.updatedAt,
-        })),
+    const orderIndex = new Map(this.vault.accountOrder.map((id, index) => [id, index]));
+    const accounts = this.vault.accounts.filter((account) => {
+      if (!needle) {
+        return true;
+      }
+      return [
+        account.name,
+        account.notes,
+        ...account.environments.flatMap((environment) => [
+          environment.label,
+          environment.username,
+          environment.website,
+        ]),
+      ]
+        .join("\n")
+        .toLocaleLowerCase()
+        .includes(needle);
+    });
+    accounts.sort(
+      (first, second) =>
+        (orderIndex.get(first.id) ?? Number.MAX_SAFE_INTEGER) -
+        (orderIndex.get(second.id) ?? Number.MAX_SAFE_INTEGER),
     );
+    return accounts.map((account) => ({
+      id: account.id,
+      name: account.name,
+      username: account.environments[0]?.username || "",
+      website: account.environments[0]?.website || "",
+      notes: account.notes,
+      environments: account.environments.map(({ id, label, username, password, website }) => ({
+        id,
+        label,
+        username,
+        password,
+        website,
+      })),
+      environmentCount: account.environments.length,
+      createdAt: account.createdAt,
+      updatedAt: account.updatedAt,
+    }));
   }
 
   getAccount(id) {
@@ -533,6 +615,8 @@ class VaultStore {
     const nextVault = {
       version: FORMAT_VERSION,
       accounts: [...this.vault.accounts, account],
+      accountOrder: [account.id, ...this.vault.accountOrder],
+      websites: this.vault.websites,
     };
     await this.persist(nextVault);
     return this.listAccounts();
@@ -553,7 +637,12 @@ class VaultStore {
     };
     const accounts = [...this.vault.accounts];
     accounts[index] = updated;
-    await this.persist({ version: FORMAT_VERSION, accounts });
+    await this.persist({
+      version: FORMAT_VERSION,
+      accounts,
+      accountOrder: this.vault.accountOrder,
+      websites: this.vault.websites,
+    });
     return this.listAccounts();
   }
 
@@ -563,8 +652,108 @@ class VaultStore {
     if (accounts.length === this.vault.accounts.length) {
       throw new VaultError("ACCOUNT_NOT_FOUND", "没有找到这个账号。");
     }
-    await this.persist({ version: FORMAT_VERSION, accounts });
+    await this.persist({
+      version: FORMAT_VERSION,
+      accounts,
+      accountOrder: this.vault.accountOrder.filter((accountId) => accountId !== id),
+      websites: this.vault.websites,
+    });
     return this.listAccounts();
+  }
+
+  async reorderAccounts(orderedIds) {
+    this.requireUnlocked();
+    if (!Array.isArray(orderedIds) || orderedIds.length !== this.vault.accounts.length) {
+      throw new VaultError("INVALID_INPUT", "账号排序数据不完整。");
+    }
+    const knownIds = new Set(this.vault.accounts.map((account) => account.id));
+    const seenIds = new Set();
+    for (const id of orderedIds) {
+      if (typeof id !== "string" || !knownIds.has(id) || seenIds.has(id)) {
+        throw new VaultError("INVALID_INPUT", "账号排序数据无效。");
+      }
+      seenIds.add(id);
+    }
+    await this.persist({
+      version: FORMAT_VERSION,
+      accounts: this.vault.accounts,
+      accountOrder: [...orderedIds],
+      websites: this.vault.websites,
+    });
+    return this.listAccounts();
+  }
+
+  listWebsites() {
+    this.requireUnlocked();
+    return this.vault.websites.map((website) => ({ ...website }));
+  }
+
+  getWebsite(id) {
+    this.requireUnlocked();
+    const website = this.vault.websites.find((item) => item.id === id);
+    if (!website) {
+      throw new VaultError("WEBSITE_NOT_FOUND", "没有找到这个网站。");
+    }
+    return { ...website };
+  }
+
+  async createWebsite(input) {
+    this.requireUnlocked();
+    if (this.vault.websites.length >= MAX_WEBSITES) {
+      throw new VaultError("TOO_MANY_WEBSITES", "网站数量已达到上限。");
+    }
+    const now = new Date().toISOString();
+    const website = {
+      id: crypto.randomUUID(),
+      ...normalizeWebsiteInput(input),
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.persist({
+      version: FORMAT_VERSION,
+      accounts: this.vault.accounts,
+      accountOrder: this.vault.accountOrder,
+      websites: [website, ...this.vault.websites],
+    });
+    return this.listWebsites();
+  }
+
+  async updateWebsite(id, input) {
+    this.requireUnlocked();
+    const index = this.vault.websites.findIndex((item) => item.id === id);
+    if (index === -1) {
+      throw new VaultError("WEBSITE_NOT_FOUND", "没有找到这个网站。");
+    }
+    const existing = this.vault.websites[index];
+    const websites = [...this.vault.websites];
+    websites[index] = {
+      id: existing.id,
+      ...normalizeWebsiteInput(input),
+      createdAt: existing.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    await this.persist({
+      version: FORMAT_VERSION,
+      accounts: this.vault.accounts,
+      accountOrder: this.vault.accountOrder,
+      websites,
+    });
+    return this.listWebsites();
+  }
+
+  async deleteWebsite(id) {
+    this.requireUnlocked();
+    const websites = this.vault.websites.filter((item) => item.id !== id);
+    if (websites.length === this.vault.websites.length) {
+      throw new VaultError("WEBSITE_NOT_FOUND", "没有找到这个网站。");
+    }
+    await this.persist({
+      version: FORMAT_VERSION,
+      accounts: this.vault.accounts,
+      accountOrder: this.vault.accountOrder,
+      websites,
+    });
+    return this.listWebsites();
   }
 
   async changePassword(currentPassword, newPassword) {

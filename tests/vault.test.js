@@ -187,6 +187,78 @@ test("supports multiple environments with separate credentials", async (t) => {
   );
 });
 
+test("reorders accounts and persists the custom order", async (t) => {
+  const store = await tempVault(t);
+  await store.create(MASTER);
+  await store.createAccount({ name: "账号 A", username: "a", password: "a-pass" });
+  await store.createAccount({ name: "账号 B", username: "b", password: "b-pass" });
+  await store.createAccount({ name: "账号 C", username: "c", password: "c-pass" });
+
+  const created = store.listAccounts();
+  assert.deepEqual(
+    created.map((account) => account.name),
+    ["账号 C", "账号 B", "账号 A"],
+  );
+  const byName = Object.fromEntries(created.map((account) => [account.name, account.id]));
+  const orderedIds = [byName["账号 A"], byName["账号 C"], byName["账号 B"]];
+  const reordered = await store.reorderAccounts(orderedIds);
+  assert.deepEqual(
+    reordered.map((account) => account.name),
+    ["账号 A", "账号 C", "账号 B"],
+  );
+  await assert.rejects(
+    () => store.reorderAccounts([byName["账号 A"], byName["账号 A"], byName["账号 B"]]),
+    (error) => error.code === "INVALID_INPUT",
+  );
+
+  store.lock();
+  const reopened = new VaultStore(store.filePath);
+  await reopened.unlock(MASTER);
+  assert.deepEqual(
+    reopened.listAccounts().map((account) => account.name),
+    ["账号 A", "账号 C", "账号 B"],
+  );
+});
+
+test("manages encrypted website links", async (t) => {
+  const store = await tempVault(t);
+  await store.create(MASTER);
+  let websites = await store.createWebsite({
+    title: "企业网银",
+    url: "bank.example",
+    purpose: "日常转账与查询",
+  });
+  assert.equal(websites.length, 1);
+  assert.equal(websites[0].url, "https://bank.example/");
+  assert.equal(websites[0].purpose, "日常转账与查询");
+
+  const raw = await fs.readFile(store.filePath, "utf8");
+  assert.equal(raw.includes("企业网银"), false);
+  assert.equal(raw.includes("bank.example"), false);
+  assert.equal(raw.includes("日常转账与查询"), false);
+
+  websites = await store.updateWebsite(websites[0].id, {
+    title: "企业网银系统",
+    url: "https://bank.example/login",
+    purpose: "生产环境登录入口",
+  });
+  assert.equal(websites[0].title, "企业网银系统");
+  assert.equal(websites[0].url, "https://bank.example/login");
+  assert.equal(websites[0].purpose, "生产环境登录入口");
+
+  await assert.rejects(
+    () => store.createWebsite({ title: "非法协议", url: "javascript:alert(1)", purpose: "" }),
+    (error) => error.code === "INVALID_INPUT",
+  );
+  await assert.rejects(
+    () => store.createWebsite({ title: "无效链接", url: "http://", purpose: "" }),
+    (error) => error.code === "INVALID_INPUT",
+  );
+
+  websites = await store.deleteWebsite(websites[0].id);
+  assert.equal(websites.length, 0);
+});
+
 test("unlocks with a device session key and rejects an invalid key", async (t) => {
   const store = await tempVault(t);
   await store.create(MASTER);

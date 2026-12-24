@@ -77,6 +77,10 @@
         <circle cx="12" cy="12" r="9"></circle>
         <path d="M3.5 12h17M12 3c2.3 2.4 3.5 5.4 3.5 9s-1.2 6.6-3.5 9c-2.3-2.4-3.5-5.4-3.5-9S9.7 5.4 12 3Z"></path>
       </symbol>
+      <symbol id="icon-external" viewBox="0 0 24 24">
+        <path d="M14 4h6v6M20 4l-9 9"></path>
+        <path d="M18.5 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5.5"></path>
+      </symbol>
       <symbol id="icon-user" viewBox="0 0 24 24">
         <circle cx="12" cy="8" r="4"></circle>
         <path d="M4.5 20c.7-4 3.3-6 7.5-6s6.8 2 7.5 6"></path>
@@ -247,6 +251,10 @@
               <svg><use href="#icon-fingerprint"></use></svg>
               使用 Touch ID 解锁
             </button>
+            <button class="btn btn-secondary btn-full auto-unlock-btn hidden" id="auto-unlock-btn" type="button">
+              <svg><use href="#icon-key"></use></svg>
+              免密解锁
+            </button>
 
             <div class="auth-links">
               <button class="link-btn" id="restore-from-lock" type="button">
@@ -273,7 +281,7 @@
             </div>
             <p class="brand-subtitle">本地加密账号簿</p>
 
-            <label class="search-box">
+            <label class="search-box" id="account-search-box">
               <svg><use href="#icon-search"></use></svg>
               <input id="search-input" type="search" placeholder="搜索账号、用户名或网站…" autocomplete="off" />
               <button id="clear-search" class="search-clear hidden" type="button" aria-label="清除搜索">
@@ -282,9 +290,13 @@
             </label>
 
             <nav class="side-nav" aria-label="保险库导航">
-              <button class="nav-item active" type="button">
+              <button class="nav-item active" id="nav-accounts" type="button">
                 <span><svg><use href="#icon-shield"></use></svg>全部账号</span>
                 <span class="count-pill" id="sidebar-count">0</span>
+              </button>
+              <button class="nav-item" id="nav-websites" type="button">
+                <span><svg><use href="#icon-globe"></use></svg>网站列表</span>
+                <span class="count-pill" id="website-count">0</span>
               </button>
             </nav>
           </div>
@@ -297,6 +309,11 @@
                 <p>账号内容已加密，不会上传到任何服务器。</p>
               </div>
             </div>
+            <button class="side-action sidebar-setting" id="toggle-require-password-btn" type="button" role="switch" aria-checked="true">
+              <svg><use href="#icon-lock"></use></svg>
+              <span>每次打开需验证</span>
+              <span class="toggle-switch" aria-hidden="true"><i></i></span>
+            </button>
           </div>
 
           <div class="sidebar-bottom">
@@ -329,35 +346,69 @@
         </aside>
 
         <main class="main-panel">
-          <header class="topbar">
-            <div>
-              <span class="eyebrow eyebrow-dark">YOUR ACCOUNTS</span>
-              <h1 id="list-title">我的账号</h1>
-              <p id="list-subtitle">所有账号信息都经过本地加密</p>
-            </div>
-            <button class="btn btn-primary" id="add-account-btn" type="button">
-              <svg><use href="#icon-plus"></use></svg>
-              添加账号
-            </button>
-          </header>
+          <div id="accounts-view" class="view-panel">
+            <header class="topbar">
+              <div>
+                <span class="eyebrow eyebrow-dark">YOUR ACCOUNTS</span>
+                <h1 id="list-title">我的账号</h1>
+                <p id="list-subtitle">所有账号信息都经过本地加密</p>
+              </div>
+              <button class="btn btn-primary" id="add-account-btn" type="button">
+                <svg><use href="#icon-plus"></use></svg>
+                添加账号
+              </button>
+            </header>
 
-          <section id="accounts-grid" class="accounts-grid" aria-live="polite"></section>
+            <section id="accounts-grid" class="accounts-grid" aria-live="polite"></section>
 
-          <section id="empty-state" class="empty-state hidden">
-            <div class="empty-art">
-              <span class="empty-ring ring-one"></span>
-              <span class="empty-ring ring-two"></span>
-              <div class="empty-lock"><svg><use href="#icon-lock"></use></svg></div>
-              <span class="float-dot dot-one"></span>
-              <span class="float-dot dot-two"></span>
-            </div>
-            <h2 id="empty-title">还没有保存任何账号</h2>
-            <p id="empty-copy">把常用网站的账号和密码记下来，下一次登录时不用再费力回忆。</p>
-            <button class="btn btn-primary" id="empty-add-btn" type="button">
-              <svg><use href="#icon-plus"></use></svg>
-              添加第一个账号
-            </button>
-          </section>
+            <section id="empty-state" class="empty-state hidden">
+              <div class="empty-art">
+                <span class="empty-ring ring-one"></span>
+                <span class="empty-ring ring-two"></span>
+                <div class="empty-lock"><svg><use href="#icon-lock"></use></svg></div>
+                <span class="float-dot dot-one"></span>
+                <span class="float-dot dot-two"></span>
+              </div>
+              <h2 id="empty-title">还没有保存任何账号</h2>
+              <p id="empty-copy">把常用网站的账号和密码记下来，下一次登录时不用再费力回忆。</p>
+              <button class="btn btn-primary" id="empty-add-btn" type="button">
+                <svg><use href="#icon-plus"></use></svg>
+                添加第一个账号
+              </button>
+            </section>
+          </div>
+
+          <div id="websites-view" class="view-panel hidden">
+            <header class="topbar">
+              <div>
+                <span class="eyebrow eyebrow-dark">USEFUL LINKS</span>
+                <h1>网站列表</h1>
+                <p>保存常用网站入口、链接和用途说明</p>
+              </div>
+              <button class="btn btn-primary" id="add-website-btn" type="button">
+                <svg><use href="#icon-plus"></use></svg>
+                添加网站
+              </button>
+            </header>
+
+            <section id="websites-grid" class="websites-grid" aria-live="polite"></section>
+
+            <section id="websites-empty" class="empty-state hidden">
+              <div class="empty-art">
+                <span class="empty-ring ring-one"></span>
+                <span class="empty-ring ring-two"></span>
+                <div class="empty-lock"><svg><use href="#icon-globe"></use></svg></div>
+                <span class="float-dot dot-one"></span>
+                <span class="float-dot dot-two"></span>
+              </div>
+              <h2>还没有保存网站</h2>
+              <p>把常用系统入口保存下来，记录网站标题、链接和用途。</p>
+              <button class="btn btn-primary" id="empty-add-website-btn" type="button">
+                <svg><use href="#icon-plus"></use></svg>
+                添加第一个网站
+              </button>
+            </section>
+          </div>
         </main>
       </section>
     </div>
@@ -497,6 +548,48 @@
           <span class="modal-foot-spacer"></span>
           <button class="btn btn-secondary" type="button" data-close-dialog>取消</button>
           <button class="btn btn-primary" id="confirm-import-btn" type="submit">解锁并恢复</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="website-dialog" class="modal">
+      <form id="website-form" class="modal-card modal-small" novalidate>
+        <div class="modal-head">
+          <div>
+            <span class="card-kicker" id="website-kicker">网站入口</span>
+            <h2 id="website-dialog-title">添加网站</h2>
+          </div>
+          <button class="icon-btn modal-close" type="button" data-close-dialog aria-label="关闭">
+            <svg><use href="#icon-close"></use></svg>
+          </button>
+        </div>
+
+        <label class="field">
+          <span>网站标题 <em>*</em></span>
+          <div class="input-wrap">
+            <svg><use href="#icon-globe"></use></svg>
+            <input id="website-title" type="text" maxlength="120" placeholder="例如：企业网银、内部报表系统" autocomplete="off" required />
+          </div>
+        </label>
+
+        <label class="field">
+          <span>网站链接 <em>*</em></span>
+          <div class="input-wrap">
+            <svg><use href="#icon-external"></use></svg>
+            <input id="website-url" type="text" maxlength="2048" placeholder="https://example.com" autocomplete="off" required />
+          </div>
+        </label>
+
+        <label class="field">
+          <span>用途</span>
+          <textarea id="website-purpose" maxlength="2000" rows="3" placeholder="例如：生产环境登录、日常转账、内部数据查询"></textarea>
+        </label>
+
+        <p class="form-error hidden" id="website-error" role="alert"></p>
+        <div class="modal-foot">
+          <span class="modal-foot-spacer"></span>
+          <button class="btn btn-secondary" type="button" data-close-dialog>取消</button>
+          <button class="btn btn-primary" id="save-website-btn" type="submit">保存网站</button>
         </div>
       </form>
     </dialog>

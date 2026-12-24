@@ -6,16 +6,22 @@ const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selec
 
 const state = {
   screen: "loading",
+  activeView: "accounts",
   theme: "light",
   touchId: { supported: false, enabled: false, autoEnable: true },
+  security: { requirePassword: true, autoUnlockAvailable: false, autoUnlockReady: false },
   touchIdAutoAttempted: false,
   touchIdAutoUnlockAttempted: false,
   accounts: [],
+  websites: [],
   query: "",
   editingId: null,
+  editingWebsiteId: null,
   environmentDrafts: [],
   hiddenPasswords: new Set(),
   expandedAccounts: new Set(),
+  draggedAccountId: null,
+  dragDropHandled: false,
   busy: false,
   lastActivitySent: 0,
   toastTimer: null,
@@ -37,9 +43,17 @@ const elements = {
   unlockError: $("#unlock-error"),
   unlockSubmit: $("#unlock-submit"),
   touchIdUnlockBtn: $("#touch-id-unlock-btn"),
+  autoUnlockBtn: $("#auto-unlock-btn"),
   restoreFromLock: $("#restore-from-lock"),
   resetFromLock: $("#reset-from-lock"),
+  mainPanel: $(".main-panel"),
+  accountsView: $("#accounts-view"),
+  websitesView: $("#websites-view"),
+  navAccounts: $("#nav-accounts"),
+  navWebsites: $("#nav-websites"),
+  accountSearchBox: $("#account-search-box"),
   accountCount: $("#sidebar-count"),
+  websiteCount: $("#website-count"),
   searchInput: $("#search-input"),
   clearSearch: $("#clear-search"),
   listTitle: $("#list-title"),
@@ -49,12 +63,17 @@ const elements = {
   emptyTitle: $("#empty-title"),
   emptyCopy: $("#empty-copy"),
   emptyAddBtn: $("#empty-add-btn"),
+  websitesGrid: $("#websites-grid"),
+  websitesEmpty: $("#websites-empty"),
+  addWebsiteBtn: $("#add-website-btn"),
+  emptyAddWebsiteBtn: $("#empty-add-website-btn"),
   addAccountBtn: $("#add-account-btn"),
   lockBtn: $("#lock-btn"),
   changePasswordBtn: $("#change-password-btn"),
   exportBackupBtn: $("#export-backup-btn"),
   importBackupBtn: $("#import-backup-btn"),
   toggleTouchIdBtn: $("#toggle-touch-id-btn"),
+  toggleRequirePasswordBtn: $("#toggle-require-password-btn"),
   accountDialog: $("#account-dialog"),
   accountForm: $("#account-form"),
   accountKicker: $("#account-kicker"),
@@ -80,6 +99,15 @@ const elements = {
   importPassword: $("#import-password"),
   importError: $("#import-error"),
   confirmImportBtn: $("#confirm-import-btn"),
+  websiteDialog: $("#website-dialog"),
+  websiteForm: $("#website-form"),
+  websiteKicker: $("#website-kicker"),
+  websiteDialogTitle: $("#website-dialog-title"),
+  websiteTitle: $("#website-title"),
+  websiteUrl: $("#website-url"),
+  websitePurpose: $("#website-purpose"),
+  websiteError: $("#website-error"),
+  saveWebsiteBtn: $("#save-website-btn"),
   confirmDialog: $("#confirm-dialog"),
   confirmForm: $("#confirm-form"),
   confirmTitle: $("#confirm-title"),
@@ -208,6 +236,57 @@ function setTouchIdState(touchId) {
   updateTouchIdUi();
 }
 
+function updateSecurityUi() {
+  const { requirePassword, autoUnlockReady } = state.security;
+  elements.toggleRequirePasswordBtn.setAttribute("aria-checked", String(requirePassword));
+  const toggleLabel = requirePassword
+    ? "每次打开需验证：已开启"
+    : "每次打开需验证：已关闭，将免密启动";
+  elements.toggleRequirePasswordBtn.title = toggleLabel;
+  elements.toggleRequirePasswordBtn.setAttribute("aria-label", toggleLabel);
+  elements.autoUnlockBtn.classList.toggle(
+    "hidden",
+    !(!requirePassword && autoUnlockReady),
+  );
+}
+
+function setSecurityState(security) {
+  state.security = {
+    requirePassword: !security || security.requirePassword !== false,
+    autoUnlockAvailable: Boolean(security && security.autoUnlockAvailable),
+    autoUnlockReady: Boolean(security && security.autoUnlockReady),
+  };
+  updateSecurityUi();
+}
+
+async function tryAutoUnlock(automatic = false) {
+  if (!automatic) {
+    clearError(elements.unlockError);
+    setBusy(elements.autoUnlockBtn, true, "正在免密解锁…");
+  }
+  try {
+    const result = await window.acount.vault.autoUnlock();
+    setTouchIdState(result.touchId);
+    setSecurityState(result.security);
+    showVault(result.accounts);
+    return true;
+  } catch (error) {
+    setSecurityState({
+      ...state.security,
+      autoUnlockReady: false,
+    });
+    if (!automatic && state.screen === "lock") {
+      showError(elements.unlockError, error.message || "免密解锁失败，请输入主密码。");
+      elements.unlockPassword.focus();
+    }
+    return false;
+  } finally {
+    if (!automatic) {
+      setBusy(elements.autoUnlockBtn, false);
+    }
+  }
+}
+
 async function maybeAutoEnableTouchId() {
   if (
     state.touchIdAutoAttempted ||
@@ -249,6 +328,7 @@ async function unlockWithTouchId(automatic = false) {
   try {
     const result = await window.acount.touchId.unlock();
     setTouchIdState(result.touchId);
+    setSecurityState(result.security);
     showVault(result.accounts);
   } catch (error) {
     if (error.code !== "TOUCH_ID_FAILED") {
@@ -331,6 +411,12 @@ function resetAccountForm() {
   elements.environmentList.replaceChildren();
   elements.deleteAccountBtn.classList.add("hidden");
   state.editingId = null;
+}
+
+function resetWebsiteForm() {
+  elements.websiteForm.reset();
+  clearError(elements.websiteError);
+  state.editingWebsiteId = null;
 }
 
 function createEnvironmentDraft(environment = {}) {
@@ -449,16 +535,26 @@ function clearSensitiveUi() {
   clearHiddenPasswords();
   clearExpandedAccounts();
   closeAllDialogs();
+  state.activeView = "accounts";
   state.accounts = [];
+  state.websites = [];
   state.query = "";
   state.editingId = null;
+  state.editingWebsiteId = null;
+  state.draggedAccountId = null;
+  state.dragDropHandled = false;
   elements.accountsGrid.replaceChildren();
+  elements.websitesGrid.replaceChildren();
+  elements.websitesGrid.classList.add("hidden");
+  elements.websitesEmpty.classList.add("hidden");
+  elements.websiteCount.textContent = "0";
   elements.searchInput.value = "";
   elements.clearSearch.classList.add("hidden");
   elements.unlockPassword.value = "";
   elements.setupForm.reset();
   elements.unlockForm.reset();
   resetAccountForm();
+  resetWebsiteForm();
   elements.passwordForm.reset();
   elements.importForm.reset();
   elements.resetForm.reset();
@@ -470,6 +566,7 @@ function clearSensitiveUi() {
   clearError(elements.resetError);
   updateStrength(elements.setupPassword, elements.setupStrength);
   updateStrength(elements.newMasterPassword, elements.passwordStrength);
+  setActiveView("accounts");
 }
 
 function showScreen(name) {
@@ -477,6 +574,36 @@ function showScreen(name) {
   elements.setupScreen.classList.toggle("hidden", name !== "setup");
   elements.lockScreen.classList.toggle("hidden", name !== "lock");
   elements.vaultScreen.classList.toggle("hidden", name !== "vault");
+}
+
+function setActiveView(view) {
+  const target = view === "websites" ? "websites" : "accounts";
+  state.activeView = target;
+  elements.accountsView.classList.toggle("hidden", target !== "accounts");
+  elements.websitesView.classList.toggle("hidden", target !== "websites");
+  elements.navAccounts.classList.toggle("active", target === "accounts");
+  elements.navWebsites.classList.toggle("active", target === "websites");
+  elements.accountSearchBox.classList.toggle("hidden", target !== "accounts");
+  if (elements.mainPanel) {
+    elements.mainPanel.scrollTop = 0;
+  }
+  if (target === "websites") {
+    renderWebsites();
+    void loadWebsites();
+  }
+}
+
+async function loadWebsites({ render = true } = {}) {
+  try {
+    const websites = await window.acount.websites.list();
+    state.websites = Array.isArray(websites) ? websites : [];
+    elements.websiteCount.textContent = String(state.websites.length);
+    if (render) {
+      renderWebsites();
+    }
+  } catch (error) {
+    showToast(error.message || "读取网站列表失败。");
+  }
 }
 
 function showSetup() {
@@ -495,11 +622,16 @@ function showVault(accounts) {
   clearHiddenPasswords();
   clearExpandedAccounts();
   state.accounts = Array.isArray(accounts) ? accounts : [];
+  state.websites = [];
   state.query = "";
+  elements.websitesGrid.replaceChildren();
+  elements.websiteCount.textContent = "0";
   elements.searchInput.value = "";
   elements.clearSearch.classList.add("hidden");
+  setActiveView("accounts");
   showScreen("vault");
   renderAccounts();
+  void loadWebsites({ render: false });
 }
 
 function toneFor(name) {
@@ -566,6 +698,27 @@ async function copyAccountField(accountId, environmentId, field) {
   }
 }
 
+async function deleteAccountFromCard(account) {
+  const confirmed = await askConfirm({
+    title: "删除账号？",
+    message: `“${account.name}”将从本地保险库中永久删除，无法恢复。`,
+    actionLabel: "确认删除",
+  });
+  if (!confirmed) {
+    return;
+  }
+  try {
+    const accounts = await window.acount.accounts.remove(account.id);
+    state.accounts = accounts;
+    state.hiddenPasswords.clear();
+    state.expandedAccounts.delete(account.id);
+    renderAccounts();
+    showToast("账号已删除");
+  } catch (error) {
+    showToast(error.message || "删除失败，请重试。");
+  }
+}
+
 function buildAccountCard(account) {
   const card = createElement("article", "account-card");
   card.dataset.id = account.id;
@@ -600,7 +753,7 @@ function buildAccountCard(account) {
       : `展开其余 ${account.environments.length - 1} 个环境`;
     toggleButton.setAttribute("aria-label", toggleButton.title);
     toggleButton.append(
-      createElement("span", "", isExpanded ? "收起" : `展开 ${account.environments.length - 1}`),
+      createElement("span", "", isExpanded ? "收起" : "展开"),
       icon("chevron"),
     );
     toggleButton.addEventListener("click", () => {
@@ -620,7 +773,87 @@ function buildAccountCard(account) {
   editButton.append(icon("edit"));
   editButton.addEventListener("click", () => openAccountForEdit(account.id));
   actions.append(editButton);
-  top.append(avatar, identity, actions);
+  const deleteButton = createElement("button", "icon-btn danger-icon");
+  deleteButton.type = "button";
+  deleteButton.title = "删除账号";
+  deleteButton.setAttribute("aria-label", `删除 ${account.name}`);
+  deleteButton.append(icon("trash"));
+  deleteButton.addEventListener("click", () => {
+    void deleteAccountFromCard(account);
+  });
+  actions.append(deleteButton);
+
+  const topParts = [];
+  if (!searchActive && state.accounts.length > 1) {
+    const dragHandle = createElement("button", "drag-handle");
+    dragHandle.type = "button";
+    dragHandle.draggable = true;
+    dragHandle.title = "拖动排序";
+    dragHandle.setAttribute("aria-label", `拖动 ${account.name} 排序`);
+    dragHandle.append(icon("dots"));
+    dragHandle.addEventListener("dragstart", (event) => {
+      state.draggedAccountId = account.id;
+      state.dragDropHandled = false;
+      card.classList.add("dragging");
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", account.id);
+    });
+    dragHandle.addEventListener("dragend", () => {
+      card.classList.remove("dragging");
+      const handled = state.dragDropHandled;
+      state.draggedAccountId = null;
+      state.dragDropHandled = false;
+      if (!handled) {
+        renderAccounts();
+      }
+    });
+    card.addEventListener("dragover", (event) => {
+      if (!state.draggedAccountId || state.draggedAccountId === account.id) {
+        return;
+      }
+      event.preventDefault();
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = "move";
+      }
+      const draggingCard = $$(".account-card", elements.accountsGrid).find(
+        (item) => item.dataset.id === state.draggedAccountId,
+      );
+      if (!draggingCard || draggingCard === card) {
+        return;
+      }
+      const rect = card.getBoundingClientRect();
+      const placeAfter = event.clientY > rect.top + rect.height / 2;
+      if (placeAfter) {
+        card.after(draggingCard);
+      } else {
+        card.before(draggingCard);
+      }
+    });
+    card.addEventListener("drop", async (event) => {
+      if (!state.draggedAccountId) {
+        return;
+      }
+      event.preventDefault();
+      state.dragDropHandled = true;
+      const orderedIds = $$(".account-card", elements.accountsGrid).map(
+        (item) => item.dataset.id,
+      );
+      try {
+        const accounts = await window.acount.accounts.reorder(orderedIds);
+        state.accounts = accounts;
+        state.draggedAccountId = null;
+        renderAccounts();
+        showToast("账号顺序已保存");
+      } catch (error) {
+        state.dragDropHandled = false;
+        showToast(error.message || "排序保存失败，请重试。");
+        renderAccounts();
+      }
+    });
+    topParts.push(dragHandle);
+  }
+  topParts.push(avatar, identity, actions);
+  top.append(...topParts);
 
   const environments = createElement("div", "account-environments");
   for (const environment of visibleEnvironments) {
@@ -660,6 +893,7 @@ function buildAccountCard(account) {
       `password-code${isHidden ? "" : " visible"}`,
       isHidden ? "••••••••••••" : environment.password || "未填写密码",
     );
+    passwordCode.title = isHidden ? "" : environment.password || "";
     const visibilityButton = createElement("button", "icon-btn");
     visibilityButton.type = "button";
     visibilityButton.title = isHidden ? "显示密码" : "隐藏密码";
@@ -728,6 +962,101 @@ function renderAccounts() {
       elements.emptyCopy.textContent = "把常用网站的账号和密码记下来，下一次登录时不用再费力回忆。";
       elements.emptyAddBtn.classList.remove("hidden");
     }
+  }
+}
+
+async function openWebsite(website) {
+  try {
+    await window.acount.websites.open(website.id);
+  } catch (error) {
+    showToast(error.message || "无法打开网站链接。");
+  }
+}
+
+function buildWebsiteCard(website) {
+  const card = createElement("article", "website-card");
+  card.dataset.id = website.id;
+
+  const top = createElement("div", "website-top");
+  const siteIcon = createElement("div", "website-icon");
+  siteIcon.append(icon("globe"));
+
+  const identity = createElement("div", "website-identity");
+  const title = createElement("h3", "website-title", website.title);
+  const linkButton = createElement("button", "website-link");
+  linkButton.type = "button";
+  linkButton.title = "在默认浏览器中打开";
+  linkButton.setAttribute("aria-label", `打开 ${website.title}`);
+  linkButton.append(createElement("span", "", website.url), icon("external"));
+  linkButton.addEventListener("click", () => {
+    void openWebsite(website);
+  });
+  identity.append(title, linkButton);
+
+  const actions = createElement("div", "card-actions");
+  const editButton = createElement("button", "icon-btn");
+  editButton.type = "button";
+  editButton.title = "编辑网站";
+  editButton.setAttribute("aria-label", `编辑 ${website.title}`);
+  editButton.append(icon("edit"));
+  editButton.addEventListener("click", () => openWebsiteDialog(website));
+
+  const deleteButton = createElement("button", "icon-btn danger-icon");
+  deleteButton.type = "button";
+  deleteButton.title = "删除网站";
+  deleteButton.setAttribute("aria-label", `删除 ${website.title}`);
+  deleteButton.append(icon("trash"));
+  deleteButton.addEventListener("click", () => {
+    void deleteWebsiteFromCard(website);
+  });
+  actions.append(editButton, deleteButton);
+  top.append(siteIcon, identity, actions);
+
+  const purpose = createElement("p", "website-purpose", website.purpose || "未填写用途");
+  card.append(top, purpose);
+  return card;
+}
+
+function renderWebsites() {
+  elements.websiteCount.textContent = String(state.websites.length);
+  elements.websitesGrid.replaceChildren(...state.websites.map(buildWebsiteCard));
+  elements.websitesGrid.classList.toggle("hidden", state.websites.length === 0);
+  elements.websitesEmpty.classList.toggle("hidden", state.websites.length !== 0);
+}
+
+function openWebsiteDialog(website = null) {
+  resetWebsiteForm();
+  if (website) {
+    state.editingWebsiteId = website.id;
+    elements.websiteKicker.textContent = "网站详情";
+    elements.websiteDialogTitle.textContent = "编辑网站";
+    elements.websiteTitle.value = website.title;
+    elements.websiteUrl.value = website.url;
+    elements.websitePurpose.value = website.purpose;
+  } else {
+    elements.websiteKicker.textContent = "网站入口";
+    elements.websiteDialogTitle.textContent = "添加网站";
+  }
+  elements.websiteDialog.showModal();
+  requestAnimationFrame(() => elements.websiteTitle.focus());
+}
+
+async function deleteWebsiteFromCard(website) {
+  const confirmed = await askConfirm({
+    title: "删除网站？",
+    message: `“${website.title}”将从网站列表中删除，无法恢复。`,
+    actionLabel: "确认删除",
+  });
+  if (!confirmed) {
+    return;
+  }
+  try {
+    const websites = await window.acount.websites.remove(website.id);
+    state.websites = websites;
+    renderWebsites();
+    showToast("网站已删除");
+  } catch (error) {
+    showToast(error.message || "删除失败，请重试。");
   }
 }
 
@@ -856,6 +1185,7 @@ function bindEvents() {
       elements.setupForm.reset();
       updateStrength(elements.setupPassword, elements.setupStrength);
       setTouchIdState(result.touchId);
+      setSecurityState(result.security);
       showVault(result.accounts);
       showToast("本地保险库已创建");
       void maybeAutoEnableTouchId();
@@ -879,6 +1209,7 @@ function bindEvents() {
       const result = await window.acount.vault.unlock(elements.unlockPassword.value);
       elements.unlockForm.reset();
       setTouchIdState(result.touchId);
+      setSecurityState(result.security);
       showVault(result.accounts);
       void maybeAutoEnableTouchId();
     } catch (error) {
@@ -891,6 +1222,40 @@ function bindEvents() {
 
   elements.touchIdUnlockBtn.addEventListener("click", () => {
     void unlockWithTouchId(false);
+  });
+
+  elements.autoUnlockBtn.addEventListener("click", () => {
+    void tryAutoUnlock(false);
+  });
+
+  elements.toggleRequirePasswordBtn.addEventListener("click", async () => {
+    const nextRequirePassword = !state.security.requirePassword;
+    if (!nextRequirePassword) {
+      if (!state.security.autoUnlockAvailable) {
+        showToast("当前系统安全存储不可用，无法开启免密启动。");
+        return;
+      }
+      const confirmed = await askConfirm({
+        title: "关闭每次验证？",
+        message:
+          "关闭后，启动应用会使用系统钥匙串免密自动解锁，并停用闲置自动锁定。手动锁定或系统锁屏后，可点击“免密解锁”，无需输入主密码。",
+        actionLabel: "关闭验证",
+      });
+      if (!confirmed) {
+        return;
+      }
+    }
+    setBusy(elements.toggleRequirePasswordBtn, true, "正在更新…");
+    try {
+      const nextState = await window.acount.security.setRequirePassword(nextRequirePassword);
+      setSecurityState(nextState);
+      showToast(nextRequirePassword ? "已恢复每次打开验证" : "已开启启动免密解锁");
+    } catch (error) {
+      showToast(error.message || "设置失败，请重试。");
+    } finally {
+      setBusy(elements.toggleRequirePasswordBtn, false);
+      updateSecurityUi();
+    }
   });
 
   elements.toggleTouchIdBtn.addEventListener("click", async () => {
@@ -937,6 +1302,11 @@ function bindEvents() {
         enabled: false,
         autoEnable: true,
       });
+      setSecurityState({
+        requirePassword: true,
+        autoUnlockAvailable: state.security.autoUnlockAvailable,
+        autoUnlockReady: false,
+      });
       closeDialog(elements.resetDialog);
       showSetup();
       showToast("本地保险库已清除");
@@ -949,7 +1319,24 @@ function bindEvents() {
 
   elements.addAccountBtn.addEventListener("click", () => openAccountDialog());
   elements.emptyAddBtn.addEventListener("click", () => openAccountDialog());
+  elements.addWebsiteBtn.addEventListener("click", () => openWebsiteDialog());
+  elements.emptyAddWebsiteBtn.addEventListener("click", () => openWebsiteDialog());
   elements.lockBtn.addEventListener("click", lockVault);
+
+  elements.navAccounts.addEventListener("click", () => {
+    if (state.activeView === "accounts") {
+      return;
+    }
+    setActiveView("accounts");
+    renderAccounts();
+  });
+
+  elements.navWebsites.addEventListener("click", () => {
+    if (state.activeView === "websites") {
+      return;
+    }
+    setActiveView("websites");
+  });
 
   elements.searchInput.addEventListener("input", () => {
     state.query = elements.searchInput.value;
@@ -1033,6 +1420,41 @@ function bindEvents() {
     }
   });
 
+  elements.websiteForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    clearError(elements.websiteError);
+    const input = {
+      title: elements.websiteTitle.value,
+      url: elements.websiteUrl.value,
+      purpose: elements.websitePurpose.value,
+    };
+    if (!input.title.trim()) {
+      showError(elements.websiteError, "请填写网站标题。");
+      elements.websiteTitle.focus();
+      return;
+    }
+    if (!input.url.trim()) {
+      showError(elements.websiteError, "请填写网站链接。");
+      elements.websiteUrl.focus();
+      return;
+    }
+    setBusy(elements.saveWebsiteBtn, true, "正在保存…");
+    const wasEditing = Boolean(state.editingWebsiteId);
+    try {
+      const websites = state.editingWebsiteId
+        ? await window.acount.websites.update(state.editingWebsiteId, input)
+        : await window.acount.websites.create(input);
+      closeDialog(elements.websiteDialog);
+      state.websites = websites;
+      renderWebsites();
+      showToast(wasEditing ? "网站已更新" : "网站已保存");
+    } catch (error) {
+      showError(elements.websiteError, error.message || "保存失败，请重试。");
+    } finally {
+      setBusy(elements.saveWebsiteBtn, false);
+    }
+  });
+
   elements.deleteAccountBtn.addEventListener("click", async () => {
     if (!state.editingId) {
       return;
@@ -1096,6 +1518,9 @@ function bindEvents() {
       const touchIdWasEnabled = state.touchId.enabled;
       const result = await window.acount.vault.changePassword(current, next);
       setTouchIdState(result.touchId);
+      if (result.security) {
+        setSecurityState(result.security);
+      }
       closeDialog(elements.passwordDialog);
       showToast(
         touchIdWasEnabled && !state.touchId.enabled
@@ -1139,6 +1564,7 @@ function bindEvents() {
     try {
       const result = await window.acount.vault.importBackup(elements.importPassword.value);
       setTouchIdState(result.touchId);
+      setSecurityState(result.security);
       closeDialog(elements.importDialog);
       showVault(result.accounts);
       showToast("加密备份已恢复");
@@ -1175,6 +1601,7 @@ function bindEvents() {
   });
 
   elements.accountDialog.addEventListener("close", resetAccountForm);
+  elements.websiteDialog.addEventListener("close", resetWebsiteForm);
   elements.passwordDialog.addEventListener("close", () => {
     elements.passwordForm.reset();
     clearError(elements.passwordError);
@@ -1198,7 +1625,7 @@ function bindEvents() {
     if (key === "l") {
       event.preventDefault();
       lockVault();
-    } else if (key === "k") {
+    } else if (key === "k" && state.activeView === "accounts") {
       event.preventDefault();
       elements.searchInput.focus();
     }
@@ -1237,7 +1664,17 @@ async function initialize() {
   try {
     const status = await window.acount.vault.status();
     setTouchIdState(status.touchId);
+    setSecurityState(status.security);
     if (status.exists) {
+      if (status.security?.requirePassword === false && status.security?.autoUnlockReady) {
+        const unlocked = await tryAutoUnlock(true);
+        if (unlocked) {
+          return;
+        }
+        showLock();
+        showError(elements.unlockError, "免密解锁凭据已失效，请输入主密码。");
+        return;
+      }
       showLock();
       if (status.touchId?.enabled) {
         setTimeout(() => {

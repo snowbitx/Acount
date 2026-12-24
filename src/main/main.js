@@ -12,6 +12,7 @@ const {
   Menu,
   powerMonitor,
   safeStorage,
+  shell,
   systemPreferences,
 } = require("electron");
 const { VaultError, VaultStore } = require("./vault");
@@ -35,6 +36,7 @@ let clipboardTimer = null;
 let clipboardDigest = null;
 let pendingImportPath = null;
 let quitting = false;
+let requirePasswordOnUnlock = true;
 
 const singleInstanceLock = app.requestSingleInstanceLock();
 
@@ -167,12 +169,84 @@ async function clearTouchIdCredential() {
   }
 }
 
+async function autoUnlockSupported() {
+  if (process.platform !== "darwin" && process.platform !== "win32") {
+    return false;
+  }
+  try {
+    return await safeStorage.isAsyncEncryptionAvailable();
+  } catch {
+    return false;
+  }
+}
+
+async function getSecurityState() {
+  const [supported, preferences] = await Promise.all([autoUnlockSupported(), readPreferences()]);
+  const requirePassword = preferences.requirePasswordOnUnlock !== false;
+  requirePasswordOnUnlock = requirePassword;
+  const blob = preferences.deviceAutoUnlockBlob;
+  return {
+    requirePassword,
+    autoUnlockAvailable: supported,
+    autoUnlockReady:
+      supported &&
+      !requirePassword &&
+      typeof blob === "string" &&
+      blob.length > 0 &&
+      blob.length <= 8192,
+  };
+}
+
+async function decryptSafeStorageBlob(blob, preferenceKey) {
+  let result = await safeStorage.decryptStringAsync(Buffer.from(blob, "base64"));
+  if (result.shouldReEncrypt) {
+    result = await safeStorage.decryptStringAsync(Buffer.from(blob, "base64"));
+    const refreshed = await safeStorage.encryptStringAsync(result.result);
+    await updatePreferences({ [preferenceKey]: refreshed.toString("base64") });
+  }
+  return result.result;
+}
+
+async function storeSessionKeyForAutoUnlock(disableRequirement = false) {
+  const key = store.getSessionKey();
+  try {
+    const encrypted = await safeStorage.encryptStringAsync(key.toString("base64"));
+    await updatePreferences({
+      deviceAutoUnlockBlob: encrypted.toString("base64"),
+      ...(disableRequirement ? { requirePasswordOnUnlock: false } : {}),
+    });
+  } finally {
+    key.fill(0);
+  }
+}
+
+async function refreshAutoUnlockCredential() {
+  const preferences = await readPreferences();
+  if (preferences.requirePasswordOnUnlock !== false) {
+    requirePasswordOnUnlock = true;
+    if (preferences.deviceAutoUnlockBlob) {
+      await updatePreferences({ deviceAutoUnlockBlob: null });
+    }
+    return;
+  }
+  if (!(await autoUnlockSupported())) {
+    requirePasswordOnUnlock = true;
+    await updatePreferences({
+      requirePasswordOnUnlock: true,
+      deviceAutoUnlockBlob: null,
+    });
+    return;
+  }
+  await storeSessionKeyForAutoUnlock();
+  requirePasswordOnUnlock = false;
+}
+
 function resetAutoLock() {
   if (autoLockTimer) {
     clearTimeout(autoLockTimer);
     autoLockTimer = null;
   }
-  if (store && store.isUnlocked()) {
+  if (store && store.isUnlocked() && requirePasswordOnUnlock) {
     autoLockTimer = setTimeout(() => lockVault("idle"), AUTO_LOCK_MS);
   }
 }
@@ -248,6 +322,7 @@ function registerIpcHandlers() {
     unlocked: store.isUnlocked(),
     platform: process.platform,
     touchId: await getTouchIdState(),
+    security: await getSecurityState(),
   }));
 
   registerHandler("preferences:get-theme", () => readThemePreference());
@@ -255,16 +330,33 @@ function registerIpcHandlers() {
   registerHandler("preferences:set-theme", (theme) => writeThemePreference(theme));
 
   registerHandler("vault:create", async (password) => {
-    await updatePreferences({ touchIdBlob: null, touchIdAutoEnable: true });
+    await updatePreferences({
+      touchIdBlob: null,
+      touchIdAutoEnable: true,
+      deviceAutoUnlockBlob: null,
+      requirePasswordOnUnlock: true,
+    });
+    requirePasswordOnUnlock = true;
     await store.create(password);
     resetAutoLock();
-    return { accounts: store.listAccounts(), touchId: await getTouchIdState() };
+    return {
+      accounts: store.listAccounts(),
+      touchId: await getTouchIdState(),
+      security: await getSecurityState(),
+    };
   });
 
   registerHandler("vault:unlock", async (password) => {
     await store.unlock(password);
+    await refreshAutoUnlockCredential().catch(() => {
+      requirePasswordOnUnlock = true;
+    });
     resetAutoLock();
-    return { accounts: store.listAccounts(), touchId: await getTouchIdState() };
+    return {
+      accounts: store.listAccounts(),
+      touchId: await getTouchIdState(),
+      security: await getSecurityState(),
+    };
   });
 
   registerHandler("vault:lock", async () => {
@@ -281,8 +373,11 @@ function registerIpcHandlers() {
         await clearTouchIdCredential().catch(() => {});
       }
     }
+    await refreshAutoUnlockCredential().catch(() => {
+      requirePasswordOnUnlock = true;
+    });
     resetAutoLock();
-    return { touchId: await getTouchIdState() };
+    return { touchId: await getTouchIdState(), security: await getSecurityState() };
   });
 
   registerHandler("vault:activity", async () => {
@@ -294,7 +389,13 @@ function registerIpcHandlers() {
     if (confirmation !== "重置") {
       throw new VaultError("INVALID_INPUT", "请输入“重置”确认删除。");
     }
-    await updatePreferences({ touchIdBlob: null, touchIdAutoEnable: true });
+    await updatePreferences({
+      touchIdBlob: null,
+      touchIdAutoEnable: true,
+      deviceAutoUnlockBlob: null,
+      requirePasswordOnUnlock: true,
+    });
+    requirePasswordOnUnlock = true;
     await store.reset();
     lockVault("reset");
     return true;
@@ -327,13 +428,7 @@ function registerIpcHandlers() {
     let decoded;
     let key;
     try {
-      let decryptResult = await safeStorage.decryptStringAsync(Buffer.from(blob, "base64"));
-      if (decryptResult.shouldReEncrypt) {
-        decryptResult = await safeStorage.decryptStringAsync(Buffer.from(blob, "base64"));
-        const refreshed = await safeStorage.encryptStringAsync(decryptResult.result);
-        await updatePreferences({ touchIdBlob: refreshed.toString("base64") });
-      }
-      decoded = decryptResult.result;
+      decoded = await decryptSafeStorageBlob(blob, "touchIdBlob");
       key = Buffer.from(decoded, "base64");
     } catch {
       await clearTouchIdCredential();
@@ -365,8 +460,88 @@ function registerIpcHandlers() {
             "Touch ID 解锁凭据已失效，请使用主密码解锁并重新启用。",
           );
     }
+    await refreshAutoUnlockCredential().catch(() => {
+      requirePasswordOnUnlock = true;
+    });
     resetAutoLock();
-    return { accounts: store.listAccounts(), touchId: await getTouchIdState() };
+    return {
+      accounts: store.listAccounts(),
+      touchId: await getTouchIdState(),
+      security: await getSecurityState(),
+    };
+  });
+
+  registerHandler("security:set-require-password", async (required) => {
+    if (typeof required !== "boolean") {
+      throw new VaultError("INVALID_INPUT", "设置无效。");
+    }
+    if (required) {
+      await updatePreferences({
+        requirePasswordOnUnlock: true,
+        deviceAutoUnlockBlob: null,
+      });
+      requirePasswordOnUnlock = true;
+      resetAutoLock();
+      return getSecurityState();
+    }
+    if (!(await autoUnlockSupported())) {
+      throw new VaultError(
+        "AUTO_UNLOCK_UNAVAILABLE",
+        "当前系统安全存储不可用，无法开启免密解锁。",
+      );
+    }
+    store.requireUnlocked();
+    await storeSessionKeyForAutoUnlock(true);
+    requirePasswordOnUnlock = false;
+    resetAutoLock();
+    return getSecurityState();
+  });
+
+  registerHandler("vault:auto-unlock", async () => {
+    const preferences = await readPreferences();
+    if (preferences.requirePasswordOnUnlock !== false) {
+      throw new VaultError("AUTO_UNLOCK_UNAVAILABLE", "当前已开启每次验证，请输入主密码。");
+    }
+    if (!(await autoUnlockSupported())) {
+      throw new VaultError("AUTO_UNLOCK_UNAVAILABLE", "当前系统安全存储不可用，请输入主密码。");
+    }
+    const blob = preferences.deviceAutoUnlockBlob;
+    if (typeof blob !== "string" || blob.length === 0 || blob.length > 8192) {
+      throw new VaultError("AUTO_UNLOCK_UNAVAILABLE", "免密解锁凭据不存在，请输入主密码。");
+    }
+    let decoded;
+    let key;
+    try {
+      decoded = await decryptSafeStorageBlob(blob, "deviceAutoUnlockBlob");
+      key = Buffer.from(decoded, "base64");
+    } catch {
+      await updatePreferences({ deviceAutoUnlockBlob: null }).catch(() => {});
+      throw new VaultError("AUTO_UNLOCK_INVALID", "免密解锁凭据已失效，请输入主密码。");
+    } finally {
+      decoded = null;
+    }
+    if (!key || key.length !== 32) {
+      if (key) {
+        key.fill(0);
+      }
+      await updatePreferences({ deviceAutoUnlockBlob: null }).catch(() => {});
+      throw new VaultError("AUTO_UNLOCK_INVALID", "免密解锁凭据已失效，请输入主密码。");
+    }
+    try {
+      await store.unlockWithSessionKey(key);
+    } catch (error) {
+      await updatePreferences({ deviceAutoUnlockBlob: null }).catch(() => {});
+      throw error instanceof VaultError
+        ? error
+        : new VaultError("AUTO_UNLOCK_INVALID", "免密解锁凭据已失效，请输入主密码。");
+    }
+    requirePasswordOnUnlock = false;
+    resetAutoLock();
+    return {
+      accounts: store.listAccounts(),
+      touchId: await getTouchIdState(),
+      security: await getSecurityState(),
+    };
   });
 
   registerHandler("accounts:list", async (query) => {
@@ -394,6 +569,11 @@ function registerIpcHandlers() {
     return store.deleteAccount(id);
   });
 
+  registerHandler("accounts:reorder", async (orderedIds) => {
+    resetAutoLock();
+    return store.reorderAccounts(orderedIds);
+  });
+
   registerHandler("accounts:copy", async (id, environmentId, field) => {
     resetAutoLock();
     if (field !== "username" && field !== "password") {
@@ -410,6 +590,37 @@ function registerIpcHandlers() {
     }
     copySensitiveText(value);
     return { copied: true, clearAfterSeconds: CLIPBOARD_CLEAR_MS / 1000 };
+  });
+
+  registerHandler("websites:list", async () => {
+    resetAutoLock();
+    return store.listWebsites();
+  });
+
+  registerHandler("websites:create", async (input) => {
+    resetAutoLock();
+    return store.createWebsite(input);
+  });
+
+  registerHandler("websites:update", async (id, input) => {
+    resetAutoLock();
+    return store.updateWebsite(id, input);
+  });
+
+  registerHandler("websites:delete", async (id) => {
+    resetAutoLock();
+    return store.deleteWebsite(id);
+  });
+
+  registerHandler("websites:open", async (id) => {
+    resetAutoLock();
+    const website = store.getWebsite(id);
+    const parsed = new URL(website.url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new VaultError("INVALID_INPUT", "网站链接只支持 http 或 https。");
+    }
+    await shell.openExternal(parsed.toString());
+    return true;
   });
 
   registerHandler("backup:export", async () => {
@@ -453,9 +664,16 @@ function registerIpcHandlers() {
     }
     const accounts = await store.importBackup(pendingImportPath, password);
     await clearTouchIdCredential();
+    await refreshAutoUnlockCredential().catch(() => {
+      requirePasswordOnUnlock = true;
+    });
     pendingImportPath = null;
     resetAutoLock();
-    return { accounts, touchId: await getTouchIdState() };
+    return {
+      accounts,
+      touchId: await getTouchIdState(),
+      security: await getSecurityState(),
+    };
   });
 }
 

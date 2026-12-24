@@ -681,6 +681,14 @@ textarea::placeholder {
   color: var(--accent);
 }
 
+.auto-unlock-btn {
+  margin-top: 10px;
+}
+
+.auto-unlock-btn svg {
+  color: var(--accent);
+}
+
 .auth-links {
   display: flex;
   margin-top: 18px;
@@ -990,6 +998,49 @@ textarea::placeholder {
   font-size: 9px;
 }
 
+.sidebar-setting {
+  width: 100%;
+  margin-top: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e9;
+}
+
+.sidebar-setting:hover {
+  background: rgba(255, 255, 255, 0.085);
+  color: #fff;
+}
+
+.toggle-switch {
+  display: inline-flex;
+  width: 30px;
+  height: 17px;
+  flex: 0 0 auto;
+  margin-left: auto;
+  align-items: center;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  padding: 2px;
+  transition: background 160ms ease;
+}
+
+.toggle-switch i {
+  display: block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+  transition: transform 160ms ease;
+}
+
+.sidebar-setting[aria-checked="true"] .toggle-switch {
+  background: #637cff;
+}
+
+.sidebar-setting[aria-checked="true"] .toggle-switch i {
+  transform: translateX(13px);
+}
+
 .main-panel {
   height: 100%;
   min-width: 0;
@@ -1029,19 +1080,28 @@ textarea::placeholder {
 .accounts-grid {
   display: grid;
   margin-top: 28px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 17px;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  align-items: start;
+  align-content: start;
+  gap: 14px;
 }
 
 .account-card {
   position: relative;
   min-width: 0;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 16px;
   background: var(--surface);
   box-shadow: var(--shadow-sm);
-  padding: 18px;
+  padding: 14px;
   transition: border-color 170ms ease, box-shadow 170ms ease, transform 170ms ease;
+}
+
+.account-card.dragging {
+  border-style: dashed;
+  box-shadow: 0 8px 20px rgba(25, 38, 73, 0.08);
+  opacity: 0.45;
+  transform: none;
 }
 
 .account-card:hover {
@@ -1053,17 +1113,48 @@ textarea::placeholder {
 .account-top {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 6px;
+}
+
+.drag-handle {
+  display: grid;
+  width: 12px;
+  height: 28px;
+  flex: 0 0 auto;
+  margin-top: 5px;
+  margin-right: -3px;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #a1aabd;
+  cursor: grab;
+  padding: 0;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.drag-handle:hover {
+  background: #eef2fa;
+  color: var(--accent);
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.drag-handle svg {
+  width: 13px;
+  height: 13px;
 }
 
 .avatar {
   display: grid;
-  width: 44px;
-  height: 44px;
+  width: 32px;
+  height: 32px;
   flex: 0 0 auto;
   place-items: center;
-  border-radius: 13px;
-  font-size: 16px;
+  border-radius: 10px;
+  font-size: 13px;
   font-weight: 750;
 }
 
@@ -1105,7 +1196,7 @@ textarea::placeholder {
 .account-name {
   margin: 1px 0 3px;
   overflow: hidden;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 680;
   letter-spacing: -0.01em;
   text-overflow: ellipsis;
@@ -1153,7 +1244,17 @@ textarea::placeholder {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
+}
+
+.card-actions .icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.card-actions .icon-btn svg {
+  width: 14px;
+  height: 14px;
 }
 
 .icon-btn {
@@ -1171,6 +1272,11 @@ textarea::placeholder {
 .icon-btn:hover {
   background: #f0f3f9;
   color: var(--ink);
+}
+
+.icon-btn.danger-icon:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .icon-btn svg {
@@ -1193,13 +1299,17 @@ textarea::placeholder {
 .password-code {
   min-width: 0;
   flex: 1;
+  display: -webkit-box;
   overflow: hidden;
   color: #35435e;
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   font-size: 12.5px;
+  line-height: 1.35;
   letter-spacing: 0.04em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .password-code.visible {
@@ -1634,7 +1744,8 @@ dialog.modal[open] {
 }
 
 .account-env-row .password-code {
-  font-size: 11.5px;
+  font-size: 10.5px;
+  -webkit-line-clamp: 3;
 }
 
 .account-env-row .copy-password-btn {
@@ -1650,16 +1761,16 @@ dialog.modal[open] {
 
 .card-environment-toggle {
   display: inline-flex;
-  height: 30px;
+  height: 26px;
   align-items: center;
-  gap: 2px;
-  margin-right: 3px;
+  gap: 1px;
+  margin-right: 2px;
   border: 1px solid #dce3f7;
   border-radius: 9px;
   background: var(--accent-soft);
   color: var(--accent-strong);
-  padding: 0 7px;
-  font-size: 10.5px;
+  padding: 0 4px;
+  font-size: 10px;
   font-weight: 680;
   white-space: nowrap;
   transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
@@ -1671,8 +1782,8 @@ dialog.modal[open] {
 }
 
 .card-environment-toggle svg {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   transition: transform 160ms ease;
 }
 
@@ -1683,6 +1794,107 @@ dialog.modal[open] {
 .account-main-meta {
   color: var(--muted);
   font-size: 12px;
+}
+
+.websites-grid {
+  display: grid;
+  margin-top: 28px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 17px;
+}
+
+.website-card {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  padding: 18px;
+  transition: border-color 170ms ease, box-shadow 170ms ease, transform 170ms ease;
+}
+
+.website-card:hover {
+  border-color: #d4dcff;
+  box-shadow: 0 15px 35px rgba(25, 38, 73, 0.1);
+  transform: translateY(-2px);
+}
+
+.website-top {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.website-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 13px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.website-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.website-identity {
+  min-width: 0;
+  flex: 1;
+}
+
+.website-title {
+  margin: 1px 0 4px;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.website-link {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--accent-strong);
+  padding: 0;
+  font-size: 11.5px;
+  text-align: left;
+}
+
+.website-link:hover {
+  text-decoration: underline;
+}
+
+.website-link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.website-link svg {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+}
+
+.website-purpose {
+  margin: 14px 0 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  padding-top: 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 textarea {
@@ -1791,7 +2003,7 @@ textarea:focus {
     min-height: 520px;
   }
 
-  .accounts-grid {
+  .websites-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -2086,6 +2298,25 @@ html[data-theme="light"] .local-card p {
   color: var(--muted);
 }
 
+html[data-theme="light"] .sidebar-setting {
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--ink-soft);
+}
+
+html[data-theme="light"] .sidebar-setting:hover {
+  background: #eef2fa;
+  color: var(--ink);
+}
+
+html[data-theme="light"] .toggle-switch {
+  background: #cfd8e8;
+}
+
+html[data-theme="light"] .sidebar-setting[aria-checked="true"] .toggle-switch {
+  background: var(--accent);
+}
+
 html[data-theme="light"] .sidebar-bottom {
   border-top-color: var(--line);
 }
@@ -2215,6 +2446,26 @@ html[data-theme="dark"] .account-card {
 }
 
 html[data-theme="dark"] .account-card:hover {
+  border-color: #3d4e7d;
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.3);
+}
+
+html[data-theme="dark"] .drag-handle {
+  color: #71809e;
+}
+
+html[data-theme="dark"] .drag-handle:hover {
+  background: #202c44;
+  color: var(--accent-strong);
+}
+
+html[data-theme="dark"] .website-card {
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+html[data-theme="dark"] .website-card:hover {
   border-color: #3d4e7d;
   box-shadow: 0 18px 38px rgba(0, 0, 0, 0.3);
 }

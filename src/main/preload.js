@@ -23,10 +23,14 @@ contextBridge.exposeInMainWorld("acount", {
     disable: () => invoke("touch-id:disable"),
     unlock: () => invoke("touch-id:unlock"),
   },
+  security: {
+    setRequirePassword: (required) => invoke("security:set-require-password", required),
+  },
   vault: {
     status: () => invoke("vault:status"),
     create: (password) => invoke("vault:create", password),
     unlock: (password) => invoke("vault:unlock", password),
+    autoUnlock: () => invoke("vault:auto-unlock"),
     lock: () => invoke("vault:lock"),
     reset: (confirmation) => invoke("vault:reset", confirmation),
     changePassword: (currentPassword, newPassword) =>
@@ -47,6 +51,14 @@ contextBridge.exposeInMainWorld("acount", {
     create: (input) => invoke("accounts:create", input),
     update: (id, input) => invoke("accounts:update", id, input),
     remove: (id) => invoke("accounts:delete", id),
+    reorder: (orderedIds) => invoke("accounts:reorder", orderedIds),
     copyField: (id, environmentId, field) => invoke("accounts:copy", id, environmentId, field),
+  },
+  websites: {
+    list: () => invoke("websites:list"),
+    create: (input) => invoke("websites:create", input),
+    update: (id, input) => invoke("websites:update", id, input),
+    remove: (id) => invoke("websites:delete", id),
+    open: (id) => invoke("websites:open", id),
   },
 });
