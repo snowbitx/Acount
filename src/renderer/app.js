@@ -783,22 +783,31 @@ function buildAccountCard(account) {
   });
   actions.append(deleteButton);
 
-  const topParts = [];
   if (!searchActive && state.accounts.length > 1) {
-    const dragHandle = createElement("button", "drag-handle");
-    dragHandle.type = "button";
-    dragHandle.draggable = true;
-    dragHandle.title = "拖动排序";
-    dragHandle.setAttribute("aria-label", `拖动 ${account.name} 排序`);
-    dragHandle.append(icon("dots"));
-    dragHandle.addEventListener("dragstart", (event) => {
+    let allowCardDrag = true;
+    card.draggable = true;
+    card.classList.add("sortable");
+    card.addEventListener("pointerdown", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      allowCardDrag = !(
+        target &&
+        target.closest(
+          "button, a, input, textarea, select, .account-env-row, .account-name, .username-line",
+        )
+      );
+    });
+    card.addEventListener("dragstart", (event) => {
+      if (!allowCardDrag) {
+        event.preventDefault();
+        return;
+      }
       state.draggedAccountId = account.id;
       state.dragDropHandled = false;
       card.classList.add("dragging");
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", account.id);
     });
-    dragHandle.addEventListener("dragend", () => {
+    card.addEventListener("dragend", () => {
       card.classList.remove("dragging");
       const handled = state.dragDropHandled;
       state.draggedAccountId = null;
@@ -850,10 +859,8 @@ function buildAccountCard(account) {
         renderAccounts();
       }
     });
-    topParts.push(dragHandle);
   }
-  topParts.push(avatar, identity, actions);
-  top.append(...topParts);
+  top.append(avatar, identity, actions);
 
   const environments = createElement("div", "account-environments");
   for (const environment of visibleEnvironments) {
