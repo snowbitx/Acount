@@ -6,6 +6,7 @@
 
 - 用主密码创建并解锁本地保险库
 - 一个账号下可保存多个环境（如开发、测试、生产），每个环境拥有独立的用户名、密码和网站
+- 账号列表默认显示前 2 个环境，超过 2 个时可展开查看全部环境
 - 记录账号名称、环境凭据和备注
 - 搜索、新增、编辑和删除账号
 - 密码默认显示，可点击眼睛图标隐藏；支持一键复制
@@ -45,8 +46,8 @@ pnpm dist:win
 推送到 `v*` 标签时，GitHub Actions 会在 macOS 与 Windows runner 上分别构建，并创建 GitHub Release：
 
 ```bash
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.0.2
+git push origin v1.0.2
 ```
 
 未配置 Apple Developer ID 或 Windows 代码签名证书时，系统可能提示应用来自未认证开发者；首次打开需在系统设置中允许。仓库中绝不提交个人 `vault.json`。

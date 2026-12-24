@@ -1636,6 +1636,38 @@ dialog.modal[open] {
   height: 30px;
 }
 
+.environment-toggle {
+  display: flex;
+  width: 100%;
+  min-height: 33px;
+  margin-top: 8px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px dashed #d8deea;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--accent-strong);
+  font-size: 11.5px;
+  font-weight: 650;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.environment-toggle:hover {
+  border-color: #b8c5ff;
+  background: var(--accent-soft);
+}
+
+.environment-toggle svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 160ms ease;
+}
+
+.environment-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
 .account-main-meta {
   color: var(--muted);
   font-size: 12px;
@@ -2247,6 +2279,15 @@ html[data-theme="dark"] .updated-text {
 
 html[data-theme="dark"] .empty-ring {
   border-color: #28354f;
+}
+
+html[data-theme="dark"] .environment-toggle {
+  border-color: #34425f;
+}
+
+html[data-theme="dark"] .environment-toggle:hover {
+  border-color: #5368a6;
+  background: var(--accent-soft);
 }
 
 html[data-theme="dark"] .ring-one {

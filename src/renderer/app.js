@@ -14,6 +14,7 @@ const state = {
   editingId: null,
   environmentDrafts: [],
   hiddenPasswords: new Set(),
+  expandedAccounts: new Set(),
   busy: false,
   lastActivitySent: 0,
   toastTimer: null,
@@ -271,6 +272,10 @@ function clearHiddenPasswords() {
   state.hiddenPasswords.clear();
 }
 
+function clearExpandedAccounts() {
+  state.expandedAccounts.clear();
+}
+
 function setPasswordVisibility(input, button, visible) {
   input.type = visible ? "text" : "password";
   button.setAttribute("aria-label", visible ? "隐藏密码" : "显示密码");
@@ -401,6 +406,7 @@ function renderEnvironmentEditors() {
 
 function clearSensitiveUi() {
   clearHiddenPasswords();
+  clearExpandedAccounts();
   closeAllDialogs();
   state.accounts = [];
   state.query = "";
@@ -446,6 +452,7 @@ function showLock() {
 
 function showVault(accounts) {
   clearHiddenPasswords();
+  clearExpandedAccounts();
   state.accounts = Array.isArray(accounts) ? accounts : [];
   state.query = "";
   elements.searchInput.value = "";
@@ -547,8 +554,12 @@ function buildAccountCard(account) {
   actions.append(editButton);
   top.append(avatar, identity, actions);
 
+  const searchActive = state.query.trim().length > 0;
+  const isExpanded = state.expandedAccounts.has(account.id);
+  const visibleEnvironments =
+    isExpanded || searchActive ? account.environments : account.environments.slice(0, 2);
   const environments = createElement("div", "account-environments");
-  for (const environment of account.environments) {
+  for (const environment of visibleEnvironments) {
     const environmentRow = createElement("div", "account-env-row");
     environmentRow.dataset.environmentId = environment.id;
 
@@ -610,6 +621,30 @@ function buildAccountCard(account) {
     environments.append(environmentRow);
   }
 
+  const cardParts = [top, environments];
+  if (!searchActive && account.environments.length > 2) {
+    const toggleButton = createElement("button", "environment-toggle");
+    toggleButton.type = "button";
+    toggleButton.setAttribute("aria-expanded", String(isExpanded));
+    toggleButton.append(
+      createElement(
+        "span",
+        "",
+        isExpanded ? "收起环境" : `展开其余 ${account.environments.length - 2} 个环境`,
+      ),
+      icon("chevron"),
+    );
+    toggleButton.addEventListener("click", () => {
+      if (state.expandedAccounts.has(account.id)) {
+        state.expandedAccounts.delete(account.id);
+      } else {
+        state.expandedAccounts.add(account.id);
+      }
+      renderAccounts();
+    });
+    cardParts.push(toggleButton);
+  }
+
   const foot = createElement("div", "account-foot");
   const note = createElement("span", "site-text");
   note.append(icon("shield"), document.createTextNode(account.notes || "本地加密保存"));
@@ -621,7 +656,7 @@ function buildAccountCard(account) {
   );
   foot.append(note, updated);
 
-  card.append(top, environments, foot);
+  card.append(...cardParts, foot);
   return card;
 }
 
