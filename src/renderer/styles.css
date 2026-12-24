@@ -1152,6 +1152,7 @@ textarea::placeholder {
 .card-actions {
   display: flex;
   flex: 0 0 auto;
+  align-items: center;
   gap: 2px;
 }
 
@@ -1647,44 +1648,35 @@ dialog.modal[open] {
   height: 30px;
 }
 
-.environment-toggle {
-  display: flex;
-  width: 100%;
-  min-height: 33px;
-  margin-top: 8px;
+.card-environment-toggle {
+  display: inline-flex;
+  height: 30px;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  border: 1px dashed #d8deea;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--accent-strong);
-  font-size: 11.5px;
-  font-weight: 650;
-  transition: background 150ms ease, border-color 150ms ease;
-}
-
-.environment-toggle-top {
-  margin-top: 12px;
-  margin-bottom: 9px;
-}
-
-.environment-toggle:hover {
-  border-color: #b8c5ff;
+  gap: 2px;
+  margin-right: 3px;
+  border: 1px solid #dce3f7;
+  border-radius: 9px;
   background: var(--accent-soft);
+  color: var(--accent-strong);
+  padding: 0 7px;
+  font-size: 10.5px;
+  font-weight: 680;
+  white-space: nowrap;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
-.environment-toggle + .account-environments {
-  margin-top: 0;
+.card-environment-toggle:hover {
+  border-color: #b8c5ff;
+  background: #e3e9ff;
 }
 
-.environment-toggle svg {
-  width: 14px;
-  height: 14px;
+.card-environment-toggle svg {
+  width: 12px;
+  height: 12px;
   transition: transform 160ms ease;
 }
 
-.environment-toggle[aria-expanded="true"] svg {
+.card-environment-toggle[aria-expanded="true"] svg {
   transform: rotate(90deg);
 }
 
@@ -2301,13 +2293,15 @@ html[data-theme="dark"] .empty-ring {
   border-color: #28354f;
 }
 
-html[data-theme="dark"] .environment-toggle {
+html[data-theme="dark"] .card-environment-toggle {
   border-color: #34425f;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
 
-html[data-theme="dark"] .environment-toggle:hover {
+html[data-theme="dark"] .card-environment-toggle:hover {
   border-color: #5368a6;
-  background: var(--accent-soft);
+  background: #22335f;
 }
 
 html[data-theme="dark"] .ring-one {

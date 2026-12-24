@@ -9,6 +9,7 @@ const state = {
   theme: "light",
   touchId: { supported: false, enabled: false, autoEnable: true },
   touchIdAutoAttempted: false,
+  touchIdAutoUnlockAttempted: false,
   accounts: [],
   query: "",
   editingId: null,
@@ -235,6 +236,46 @@ async function maybeAutoEnableTouchId() {
     }
     showToast(error.message || "Touch ID 自动启用失败，可稍后手动开启。");
   }
+}
+
+async function unlockWithTouchId(automatic = false) {
+  if (state.screen !== "lock") {
+    return;
+  }
+  if (!automatic) {
+    clearError(elements.unlockError);
+  }
+  setBusy(elements.touchIdUnlockBtn, true, "等待 Touch ID…");
+  try {
+    const result = await window.acount.touchId.unlock();
+    setTouchIdState(result.touchId);
+    showVault(result.accounts);
+  } catch (error) {
+    if (error.code !== "TOUCH_ID_FAILED") {
+      setTouchIdState({
+        supported: state.touchId.supported,
+        enabled: false,
+        autoEnable: true,
+      });
+      showError(elements.unlockError, error.message || "Touch ID 解锁失败，请使用主密码。");
+      elements.unlockPassword.focus();
+    }
+  } finally {
+    setBusy(elements.touchIdUnlockBtn, false);
+  }
+}
+
+async function maybeAutoUnlockWithTouchId() {
+  if (
+    state.touchIdAutoUnlockAttempted ||
+    state.screen !== "lock" ||
+    !state.touchId.supported ||
+    !state.touchId.enabled
+  ) {
+    return;
+  }
+  state.touchIdAutoUnlockAttempted = true;
+  await unlockWithTouchId(true);
 }
 
 function updateStrength(input, target) {
@@ -544,7 +585,34 @@ function buildAccountCard(account) {
   );
   identity.append(name, summary);
 
+  const searchActive = state.query.trim().length > 0;
+  const isExpanded = state.expandedAccounts.has(account.id);
+  const visibleEnvironments =
+    isExpanded || searchActive ? account.environments : account.environments.slice(0, 1);
+
   const actions = createElement("div", "card-actions");
+  if (!searchActive && account.environments.length > 1) {
+    const toggleButton = createElement("button", "card-environment-toggle");
+    toggleButton.type = "button";
+    toggleButton.setAttribute("aria-expanded", String(isExpanded));
+    toggleButton.title = isExpanded
+      ? "收起环境"
+      : `展开其余 ${account.environments.length - 1} 个环境`;
+    toggleButton.setAttribute("aria-label", toggleButton.title);
+    toggleButton.append(
+      createElement("span", "", isExpanded ? "收起" : `展开 ${account.environments.length - 1}`),
+      icon("chevron"),
+    );
+    toggleButton.addEventListener("click", () => {
+      if (state.expandedAccounts.has(account.id)) {
+        state.expandedAccounts.delete(account.id);
+      } else {
+        state.expandedAccounts.add(account.id);
+      }
+      renderAccounts();
+    });
+    actions.append(toggleButton);
+  }
   const editButton = createElement("button", "icon-btn");
   editButton.type = "button";
   editButton.title = "编辑账号";
@@ -554,10 +622,6 @@ function buildAccountCard(account) {
   actions.append(editButton);
   top.append(avatar, identity, actions);
 
-  const searchActive = state.query.trim().length > 0;
-  const isExpanded = state.expandedAccounts.has(account.id);
-  const visibleEnvironments =
-    isExpanded || searchActive ? account.environments : account.environments.slice(0, 1);
   const environments = createElement("div", "account-environments");
   for (const environment of visibleEnvironments) {
     const environmentRow = createElement("div", "account-env-row");
@@ -621,31 +685,6 @@ function buildAccountCard(account) {
     environments.append(environmentRow);
   }
 
-  const cardParts = [top];
-  if (!searchActive && account.environments.length > 1) {
-    const toggleButton = createElement("button", "environment-toggle environment-toggle-top");
-    toggleButton.type = "button";
-    toggleButton.setAttribute("aria-expanded", String(isExpanded));
-    toggleButton.append(
-      createElement(
-        "span",
-        "",
-        isExpanded ? "收起环境" : `展开其余 ${account.environments.length - 1} 个环境`,
-      ),
-      icon("chevron"),
-    );
-    toggleButton.addEventListener("click", () => {
-      if (state.expandedAccounts.has(account.id)) {
-        state.expandedAccounts.delete(account.id);
-      } else {
-        state.expandedAccounts.add(account.id);
-      }
-      renderAccounts();
-    });
-    cardParts.push(toggleButton);
-  }
-  cardParts.push(environments);
-
   const foot = createElement("div", "account-foot");
   const note = createElement("span", "site-text");
   note.append(icon("shield"), document.createTextNode(account.notes || "本地加密保存"));
@@ -657,7 +696,7 @@ function buildAccountCard(account) {
   );
   foot.append(note, updated);
 
-  card.append(...cardParts, foot);
+  card.append(top, environments, foot);
   return card;
 }
 
@@ -850,19 +889,8 @@ function bindEvents() {
     }
   });
 
-  elements.touchIdUnlockBtn.addEventListener("click", async () => {
-    clearError(elements.unlockError);
-    setBusy(elements.touchIdUnlockBtn, true, "等待 Touch ID…");
-    try {
-      const result = await window.acount.touchId.unlock();
-      setTouchIdState(result.touchId);
-      showVault(result.accounts);
-    } catch (error) {
-      showError(elements.unlockError, error.message || "Touch ID 解锁失败，请使用主密码。");
-      elements.unlockPassword.focus();
-    } finally {
-      setBusy(elements.touchIdUnlockBtn, false);
-    }
+  elements.touchIdUnlockBtn.addEventListener("click", () => {
+    void unlockWithTouchId(false);
   });
 
   elements.toggleTouchIdBtn.addEventListener("click", async () => {
@@ -1211,6 +1239,11 @@ async function initialize() {
     setTouchIdState(status.touchId);
     if (status.exists) {
       showLock();
+      if (status.touchId?.enabled) {
+        setTimeout(() => {
+          void maybeAutoUnlockWithTouchId();
+        }, 300);
+      }
     } else {
       showSetup();
     }
