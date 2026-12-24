@@ -374,49 +374,38 @@
           </button>
         </div>
 
-        <div class="form-grid">
-          <label class="field field-span">
-            <span>账号名称 <em>*</em></span>
-            <div class="input-wrap">
-              <svg><use href="#icon-globe"></use></svg>
-              <input id="account-name" type="text" maxlength="120" placeholder="例如：GitHub、公司邮箱" autocomplete="off" required />
-            </div>
-          </label>
+        <div class="modal-body">
+          <div class="form-grid">
+            <label class="field field-span">
+              <span>账号名称 <em>*</em></span>
+              <div class="input-wrap">
+                <svg><use href="#icon-globe"></use></svg>
+                <input id="account-name" type="text" maxlength="120" placeholder="例如：GitHub、公司邮箱" autocomplete="off" required />
+              </div>
+            </label>
 
-          <label class="field">
-            <span>用户名 / 邮箱</span>
-            <div class="input-wrap">
-              <svg><use href="#icon-user"></use></svg>
-              <input id="account-username" type="text" maxlength="300" placeholder="name@example.com" autocomplete="off" />
+            <div class="field field-span environment-section">
+              <div class="environment-head">
+                <div>
+                  <span class="environment-title">环境与登录凭据 <em>*</em></span>
+                  <small>同一平台有多套账号时，可分别添加开发、测试、生产等环境</small>
+                </div>
+                <button class="btn btn-secondary btn-compact" id="add-environment-btn" type="button">
+                  <svg><use href="#icon-plus"></use></svg>
+                  添加环境
+                </button>
+              </div>
+              <div id="environment-list" class="environment-list"></div>
             </div>
-          </label>
 
-          <label class="field">
-            <span>密码</span>
-            <div class="input-wrap">
-              <svg><use href="#icon-key"></use></svg>
-              <input id="account-password" type="password" maxlength="4096" placeholder="输入或粘贴密码" autocomplete="new-password" />
-              <button class="input-action" id="toggle-account-password" type="button" aria-label="显示密码">
-                <svg><use href="#icon-eye"></use></svg>
-              </button>
-            </div>
-          </label>
+            <label class="field field-span">
+              <span>备注</span>
+              <textarea id="account-notes" maxlength="6000" rows="3" placeholder="可填写安全问题、绑定手机号或其他提示"></textarea>
+            </label>
+          </div>
 
-          <label class="field field-span">
-            <span>网站</span>
-            <div class="input-wrap">
-              <svg><use href="#icon-globe"></use></svg>
-              <input id="account-website" type="text" maxlength="600" placeholder="https://example.com" autocomplete="off" />
-            </div>
-          </label>
-
-          <label class="field field-span">
-            <span>备注</span>
-            <textarea id="account-notes" maxlength="6000" rows="3" placeholder="可填写安全问题、绑定手机号或其他提示"></textarea>
-          </label>
+          <p class="form-error hidden" id="account-error" role="alert"></p>
         </div>
-
-        <p class="form-error hidden" id="account-error" role="alert"></p>
 
         <div class="modal-foot">
           <button class="btn btn-danger-ghost hidden" id="delete-account-btn" type="button">

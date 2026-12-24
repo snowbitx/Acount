@@ -50,8 +50,11 @@ test("unlocks, searches and persists accounts across instances", async (t) => {
   const all = reopened.listAccounts();
   assert.equal(all.length, 2);
   assert.equal(all.some((item) => item.password), false);
+  assert.equal(all.every((item) => Array.isArray(item.environments)), true);
   assert.equal(reopened.listAccounts("github").length, 1);
-  assert.equal(reopened.getAccount(all.find((item) => item.name === "GitHub").id).password, SAMPLE.password);
+  const github = reopened.getAccount(all.find((item) => item.name === "GitHub").id);
+  assert.equal(github.environments[0].label, "默认环境");
+  assert.equal(github.environments[0].password, SAMPLE.password);
 });
 
 test("rejects a wrong master password", async (t) => {
@@ -123,7 +126,61 @@ test("exports and imports an encrypted backup", async (t) => {
   );
   const accounts = await restored.importBackup(backupPath, MASTER);
   assert.equal(accounts.length, 1);
-  assert.equal(restored.getAccount(accounts[0].id).password, SAMPLE.password);
+  assert.equal(restored.getAccount(accounts[0].id).environments[0].password, SAMPLE.password);
+});
+
+test("supports multiple environments with separate credentials", async (t) => {
+  const store = await tempVault(t);
+  await store.create(MASTER);
+  const environments = [
+    { label: "开发环境", username: "dev-user", password: "dev-password", website: "https://dev.bank.test" },
+    { label: "测试环境", username: "test-user", password: "test-password", website: "https://test.bank.test" },
+    { label: "生产环境", username: "prod-user", password: "prod-password", website: "https://bank.example" },
+  ];
+  const list = await store.createAccount({
+    name: "企业网银",
+    environments,
+    notes: "不同环境使用不同账号",
+  });
+  assert.equal(list[0].environmentCount, 3);
+  assert.equal(list[0].environments.some((item) => item.password), false);
+
+  const account = store.getAccount(list[0].id);
+  assert.deepEqual(
+    account.environments.map(({ label, username, password }) => [label, username, password]),
+    environments.map(({ label, username, password }) => [label, username, password]),
+  );
+  assert.equal(store.listAccounts("测试环境").length, 1);
+  assert.equal(store.listAccounts("prod-user").length, 1);
+
+  const updatedEnvironments = account.environments.map((environment) =>
+    environment.label === "生产环境" ? { ...environment, password: "new-prod-password" } : environment,
+  );
+  await store.updateAccount(account.id, {
+    name: account.name,
+    environments: updatedEnvironments,
+    notes: account.notes,
+  });
+  store.lock();
+
+  const reopened = new VaultStore(store.filePath);
+  await reopened.unlock(MASTER);
+  const saved = reopened.getAccount(account.id);
+  assert.equal(saved.environments.length, 3);
+  assert.equal(saved.environments.find((item) => item.label === "生产环境").password, "new-prod-password");
+  assert.equal(saved.environments.find((item) => item.label === "开发环境").password, "dev-password");
+
+  await assert.rejects(
+    () =>
+      reopened.createAccount({
+        name: "重复环境",
+        environments: [
+          { label: "生产环境", username: "a", password: "a" },
+          { label: "生产环境", username: "b", password: "b" },
+        ],
+      }),
+    (error) => error.code === "INVALID_INPUT",
+  );
 });
 
 test("unlocks with a device session key and rejects an invalid key", async (t) => {

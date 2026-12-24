@@ -11,6 +11,7 @@ const state = {
   accounts: [],
   query: "",
   editingId: null,
+  environmentDrafts: [],
   revealed: null,
   busy: false,
   lastActivitySent: 0,
@@ -56,14 +57,12 @@ const elements = {
   accountKicker: $("#account-kicker"),
   accountDialogTitle: $("#account-dialog-title"),
   accountName: $("#account-name"),
-  accountUsername: $("#account-username"),
-  accountPassword: $("#account-password"),
-  accountWebsite: $("#account-website"),
   accountNotes: $("#account-notes"),
   accountError: $("#account-error"),
   saveAccountBtn: $("#save-account-btn"),
   deleteAccountBtn: $("#delete-account-btn"),
-  toggleAccountPassword: $("#toggle-account-password"),
+  addEnvironmentBtn: $("#add-environment-btn"),
+  environmentList: $("#environment-list"),
   passwordDialog: $("#password-dialog"),
   passwordForm: $("#password-form"),
   currentMasterPassword: $("#current-master-password"),
@@ -246,19 +245,132 @@ function clearReveal() {
   state.revealed = null;
 }
 
-function setAccountPasswordVisibility(visible) {
-  elements.accountPassword.type = visible ? "text" : "password";
-  elements.toggleAccountPassword.setAttribute("aria-label", visible ? "隐藏密码" : "显示密码");
-  const use = $("use", elements.toggleAccountPassword);
+function setPasswordVisibility(input, button, visible) {
+  input.type = visible ? "text" : "password";
+  button.setAttribute("aria-label", visible ? "隐藏密码" : "显示密码");
+  const use = $("use", button);
   use.setAttribute("href", visible ? "#icon-eye-off" : "#icon-eye");
 }
 
 function resetAccountForm() {
   elements.accountForm.reset();
   clearError(elements.accountError);
-  setAccountPasswordVisibility(false);
+  state.environmentDrafts = [];
+  elements.environmentList.replaceChildren();
   elements.deleteAccountBtn.classList.add("hidden");
   state.editingId = null;
+}
+
+function createEnvironmentDraft(environment = {}) {
+  const clientId =
+    typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `env-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  return {
+    clientId,
+    id: typeof environment.id === "string" && environment.id ? environment.id : null,
+    label: typeof environment.label === "string" ? environment.label : "",
+    username: typeof environment.username === "string" ? environment.username : "",
+    password: typeof environment.password === "string" ? environment.password : "",
+    website: typeof environment.website === "string" ? environment.website : "",
+  };
+}
+
+function renderEnvironmentEditors() {
+  elements.environmentList.replaceChildren();
+  state.environmentDrafts.forEach((draft, index) => {
+    const editor = createElement("div", "environment-editor");
+    editor.dataset.clientId = draft.clientId;
+
+    const head = createElement("div", "environment-editor-head");
+    const number = createElement("span", "environment-index", String(index + 1));
+    const labelWrap = createElement("div", "input-wrap");
+    labelWrap.append(icon("shield"));
+    const labelInput = document.createElement("input");
+    labelInput.type = "text";
+    labelInput.maxLength = 80;
+    labelInput.className = "environment-label-input";
+    labelInput.placeholder = index === 0 ? "例如：默认环境、生产环境" : "例如：开发环境、测试环境";
+    labelInput.value = draft.label;
+    labelInput.setAttribute("aria-label", `环境 ${index + 1} 名称`);
+    labelInput.addEventListener("input", () => {
+      draft.label = labelInput.value;
+    });
+    labelWrap.append(labelInput);
+
+    const removeButton = createElement("button", "icon-btn environment-remove");
+    removeButton.type = "button";
+    removeButton.title = state.environmentDrafts.length === 1 ? "至少保留一个环境" : "删除这个环境";
+    removeButton.setAttribute("aria-label", removeButton.title);
+    removeButton.disabled = state.environmentDrafts.length === 1;
+    removeButton.append(icon("trash"));
+    removeButton.addEventListener("click", () => {
+      if (state.environmentDrafts.length === 1) {
+        return;
+      }
+      state.environmentDrafts = state.environmentDrafts.filter(
+        (item) => item.clientId !== draft.clientId,
+      );
+      renderEnvironmentEditors();
+    });
+    head.append(number, labelWrap, removeButton);
+
+    const fields = createElement("div", "environment-fields");
+
+    const usernameWrap = createElement("div", "input-wrap");
+    usernameWrap.append(icon("user"));
+    const usernameInput = document.createElement("input");
+    usernameInput.type = "text";
+    usernameInput.maxLength = 300;
+    usernameInput.placeholder = "用户名 / 邮箱";
+    usernameInput.value = draft.username;
+    usernameInput.autocomplete = "off";
+    usernameInput.setAttribute("aria-label", `环境 ${index + 1} 用户名`);
+    usernameInput.addEventListener("input", () => {
+      draft.username = usernameInput.value;
+    });
+    usernameWrap.append(usernameInput);
+
+    const passwordWrap = createElement("div", "input-wrap");
+    passwordWrap.append(icon("key"));
+    const passwordInput = document.createElement("input");
+    passwordInput.type = "password";
+    passwordInput.maxLength = 4096;
+    passwordInput.placeholder = "密码";
+    passwordInput.value = draft.password;
+    passwordInput.autocomplete = "new-password";
+    passwordInput.setAttribute("aria-label", `环境 ${index + 1} 密码`);
+    passwordInput.addEventListener("input", () => {
+      draft.password = passwordInput.value;
+    });
+    const passwordToggle = createElement("button", "input-action");
+    passwordToggle.type = "button";
+    passwordToggle.setAttribute("aria-label", "显示密码");
+    passwordToggle.append(icon("eye"));
+    passwordToggle.addEventListener("click", () => {
+      setPasswordVisibility(passwordInput, passwordToggle, passwordInput.type === "password");
+    });
+    passwordWrap.append(passwordInput, passwordToggle);
+
+    const websiteWrap = createElement("div", "input-wrap");
+    websiteWrap.append(icon("globe"));
+    const websiteInput = document.createElement("input");
+    websiteInput.type = "text";
+    websiteInput.maxLength = 600;
+    websiteInput.placeholder = "网站（可选）";
+    websiteInput.value = draft.website;
+    websiteInput.autocomplete = "off";
+    websiteInput.setAttribute("aria-label", `环境 ${index + 1} 网站`);
+    websiteInput.addEventListener("input", () => {
+      draft.website = websiteInput.value;
+    });
+    websiteWrap.append(websiteInput);
+
+    fields.append(usernameWrap, passwordWrap, websiteWrap);
+    editor.append(head, fields);
+    elements.environmentList.append(editor);
+  });
+  elements.addEnvironmentBtn.disabled = state.environmentDrafts.length >= 20;
 }
 
 function clearSensitiveUi() {
@@ -273,7 +385,7 @@ function clearSensitiveUi() {
   elements.unlockPassword.value = "";
   elements.setupForm.reset();
   elements.unlockForm.reset();
-  elements.accountForm.reset();
+  resetAccountForm();
   elements.passwordForm.reset();
   elements.importForm.reset();
   elements.resetForm.reset();
@@ -285,7 +397,6 @@ function clearSensitiveUi() {
   clearError(elements.resetError);
   updateStrength(elements.setupPassword, elements.setupStrength);
   updateStrength(elements.newMasterPassword, elements.passwordStrength);
-  setAccountPasswordVisibility(false);
 }
 
 function showScreen(name) {
@@ -343,7 +454,15 @@ function filteredAccounts() {
     return state.accounts;
   }
   return state.accounts.filter((account) =>
-    [account.name, account.username, account.website, account.notes]
+    [
+      account.name,
+      account.notes,
+      ...(account.environments || []).flatMap((environment) => [
+        environment.label,
+        environment.username,
+        environment.website,
+      ]),
+    ]
       .join("\n")
       .toLocaleLowerCase()
       .includes(query),
@@ -357,17 +476,26 @@ function hideReveal() {
   }
 }
 
-async function toggleReveal(id) {
-  if (state.revealed && state.revealed.id === id) {
+async function toggleReveal(accountId, environmentId) {
+  if (
+    state.revealed &&
+    state.revealed.accountId === accountId &&
+    state.revealed.environmentId === environmentId
+  ) {
     hideReveal();
     return;
   }
   hideReveal();
   try {
-    const account = await window.acount.accounts.get(id);
+    const account = await window.acount.accounts.get(accountId);
+    const environment = account.environments.find((item) => item.id === environmentId);
+    if (!environment) {
+      throw new Error("没有找到这个环境。");
+    }
     state.revealed = {
-      id,
-      value: account.password,
+      accountId,
+      environmentId,
+      value: environment.password,
       timer: setTimeout(hideReveal, 15 * 1000),
     };
     renderAccounts();
@@ -376,9 +504,9 @@ async function toggleReveal(id) {
   }
 }
 
-async function copyAccountField(id, field) {
+async function copyAccountField(accountId, environmentId, field) {
   try {
-    const result = await window.acount.accounts.copyField(id, field);
+    const result = await window.acount.accounts.copyField(accountId, environmentId, field);
     showToast(
       field === "password"
         ? `密码已复制，${result.clearAfterSeconds} 秒后自动清除`
@@ -399,19 +527,14 @@ function buildAccountCard(account) {
 
   const identity = createElement("div", "account-identity");
   const name = createElement("h3", "account-name", account.name);
-  const usernameLine = createElement("div", "username-line");
-  const usernameText = createElement("span", "username-text", account.username || "未填写用户名");
-  usernameLine.append(usernameText);
-  if (account.username) {
-    const copyUsername = createElement("button", "mini-copy");
-    copyUsername.type = "button";
-    copyUsername.title = "复制用户名";
-    copyUsername.setAttribute("aria-label", `复制 ${account.name} 的用户名`);
-    copyUsername.append(icon("copy"));
-    copyUsername.addEventListener("click", () => copyAccountField(account.id, "username"));
-    usernameLine.append(copyUsername);
-  }
-  identity.append(name, usernameLine);
+  const summary = createElement(
+    "div",
+    "username-line",
+    account.environmentCount > 1
+      ? `${account.environmentCount} 个环境`
+      : account.environments[0]?.label || "默认环境",
+  );
+  identity.append(name, summary);
 
   const actions = createElement("div", "card-actions");
   const editButton = createElement("button", "icon-btn");
@@ -423,37 +546,81 @@ function buildAccountCard(account) {
   actions.append(editButton);
   top.append(avatar, identity, actions);
 
-  const passwordRow = createElement("div", "password-row");
-  const isRevealed = state.revealed && state.revealed.id === account.id;
-  const passwordCode = createElement(
-    "code",
-    `password-code${isRevealed ? " revealed" : ""}`,
-    isRevealed ? state.revealed.value || "未填写密码" : "••••••••••••",
-  );
-  const revealButton = createElement("button", "icon-btn");
-  revealButton.type = "button";
-  revealButton.title = isRevealed ? "隐藏密码" : "显示 15 秒";
-  revealButton.setAttribute("aria-label", isRevealed ? `隐藏 ${account.name} 的密码` : `显示 ${account.name} 的密码`);
-  revealButton.append(icon(isRevealed ? "eye-off" : "eye"));
-  revealButton.addEventListener("click", () => toggleReveal(account.id));
+  const environments = createElement("div", "account-environments");
+  for (const environment of account.environments) {
+    const environmentRow = createElement("div", "account-env-row");
+    environmentRow.dataset.environmentId = environment.id;
 
-  const copyPasswordButton = createElement("button", "copy-password-btn");
-  copyPasswordButton.type = "button";
-  copyPasswordButton.append(icon("copy"), document.createTextNode("复制密码"));
-  copyPasswordButton.addEventListener("click", () => copyAccountField(account.id, "password"));
-  passwordRow.append(passwordCode, revealButton, copyPasswordButton);
+    const environmentHead = createElement("div", "account-env-head");
+    environmentHead.append(
+      createElement("span", "env-pill", environment.label),
+      createElement("span", "env-site", environment.website || "未填写网站"),
+    );
+
+    const usernameRow = createElement("div", "env-username-row");
+    usernameRow.append(
+      createElement("span", "env-username", environment.username || "未填写用户名"),
+    );
+    if (environment.username) {
+      const copyUsername = createElement("button", "mini-copy");
+      copyUsername.type = "button";
+      copyUsername.title = "复制用户名";
+      copyUsername.setAttribute(
+        "aria-label",
+        `复制 ${account.name} / ${environment.label} 的用户名`,
+      );
+      copyUsername.append(icon("copy"));
+      copyUsername.addEventListener("click", () =>
+        copyAccountField(account.id, environment.id, "username"),
+      );
+      usernameRow.append(copyUsername);
+    }
+
+    const passwordRow = createElement("div", "password-row");
+    const isRevealed =
+      state.revealed &&
+      state.revealed.accountId === account.id &&
+      state.revealed.environmentId === environment.id;
+    const passwordCode = createElement(
+      "code",
+      `password-code${isRevealed ? " revealed" : ""}`,
+      isRevealed ? state.revealed.value || "未填写密码" : "••••••••••••",
+    );
+    const revealButton = createElement("button", "icon-btn");
+    revealButton.type = "button";
+    revealButton.title = isRevealed ? "隐藏密码" : "显示 15 秒";
+    revealButton.setAttribute(
+      "aria-label",
+      isRevealed
+        ? `隐藏 ${account.name} / ${environment.label} 的密码`
+        : `显示 ${account.name} / ${environment.label} 的密码`,
+    );
+    revealButton.append(icon(isRevealed ? "eye-off" : "eye"));
+    revealButton.addEventListener("click", () => toggleReveal(account.id, environment.id));
+
+    const copyPasswordButton = createElement("button", "copy-password-btn");
+    copyPasswordButton.type = "button";
+    copyPasswordButton.append(icon("copy"), document.createTextNode("复制密码"));
+    copyPasswordButton.addEventListener("click", () =>
+      copyAccountField(account.id, environment.id, "password"),
+    );
+    passwordRow.append(passwordCode, revealButton, copyPasswordButton);
+    environmentRow.append(environmentHead, usernameRow, passwordRow);
+    environments.append(environmentRow);
+  }
 
   const foot = createElement("div", "account-foot");
-  const site = createElement("span", "site-text");
-  site.append(icon("globe"), document.createTextNode(account.website || "未填写网站"));
+  const note = createElement("span", "site-text");
+  note.append(icon("shield"), document.createTextNode(account.notes || "本地加密保存"));
+  note.title = account.notes || "本地加密保存";
   const updated = createElement(
     "span",
     "updated-text",
     `更新于 ${formatShortDate(account.updatedAt)}`,
   );
-  foot.append(site, updated);
+  foot.append(note, updated);
 
-  card.append(top, passwordRow, foot);
+  card.append(top, environments, foot);
   return card;
 }
 
@@ -495,16 +662,18 @@ function openAccountDialog(account = null) {
     elements.accountKicker.textContent = "账号详情";
     elements.accountDialogTitle.textContent = "编辑账号";
     elements.accountName.value = account.name;
-    elements.accountUsername.value = account.username;
-    elements.accountPassword.value = account.password;
-    elements.accountWebsite.value = account.website;
     elements.accountNotes.value = account.notes;
+    state.environmentDrafts = account.environments.map((environment) =>
+      createEnvironmentDraft(environment),
+    );
     elements.deleteAccountBtn.classList.remove("hidden");
   } else {
     elements.accountKicker.textContent = "新条目";
     elements.accountDialogTitle.textContent = "添加账号";
+    state.environmentDrafts = [createEnvironmentDraft({ label: "默认环境" })];
     elements.deleteAccountBtn.classList.add("hidden");
   }
+  renderEnvironmentEditors();
   elements.accountDialog.showModal();
   requestAnimationFrame(() => elements.accountName.focus());
 }
@@ -722,23 +891,56 @@ function bindEvents() {
     elements.searchInput.focus();
   });
 
-  elements.toggleAccountPassword.addEventListener("click", () => {
-    setAccountPasswordVisibility(elements.accountPassword.type === "password");
+  elements.addEnvironmentBtn.addEventListener("click", () => {
+    if (state.environmentDrafts.length >= 20) {
+      return;
+    }
+    state.environmentDrafts.push(createEnvironmentDraft());
+    renderEnvironmentEditors();
+    const editors = $$(".environment-editor", elements.environmentList);
+    const lastEditor = editors[editors.length - 1];
+    const labelInput = lastEditor ? $(".environment-label-input", lastEditor) : null;
+    if (labelInput) {
+      labelInput.focus();
+    }
   });
 
   elements.accountForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     clearError(elements.accountError);
+    const environments = state.environmentDrafts.map((draft) => ({
+      ...(draft.id ? { id: draft.id } : {}),
+      label: draft.label,
+      username: draft.username,
+      password: draft.password,
+      website: draft.website,
+    }));
     const input = {
       name: elements.accountName.value,
-      username: elements.accountUsername.value,
-      password: elements.accountPassword.value,
-      website: elements.accountWebsite.value,
+      environments,
       notes: elements.accountNotes.value,
     };
     if (!input.name.trim()) {
       showError(elements.accountError, "请填写账号名称。");
       elements.accountName.focus();
+      return;
+    }
+    if (environments.length === 0) {
+      showError(elements.accountError, "请至少添加一个环境。");
+      return;
+    }
+    const blankIndex = environments.findIndex((environment) => !environment.label.trim());
+    if (blankIndex !== -1) {
+      showError(elements.accountError, "请填写每个环境的名称。");
+      const inputElement = $$(".environment-label-input", elements.environmentList)[blankIndex];
+      if (inputElement) {
+        inputElement.focus();
+      }
+      return;
+    }
+    const labels = environments.map((environment) => environment.label.trim().toLocaleLowerCase());
+    if (new Set(labels).size !== labels.length) {
+      showError(elements.accountError, "同一账号下的环境名称不能重复。");
       return;
     }
     setBusy(elements.saveAccountBtn, true, "正在保存…");
@@ -775,7 +977,7 @@ function bindEvents() {
     setBusy(elements.deleteAccountBtn, true, "正在删除…");
     try {
       const accounts = await window.acount.accounts.remove(idToDelete);
-      if (state.revealed && state.revealed.id === idToDelete) {
+      if (state.revealed && state.revealed.accountId === idToDelete) {
         clearReveal();
       }
       closeDialog(elements.accountDialog);

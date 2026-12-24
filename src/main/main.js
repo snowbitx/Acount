@@ -22,6 +22,12 @@ const CLIPBOARD_CLEAR_MS = 30 * 1000;
 
 app.setName(APP_NAME);
 
+const DATA_DIRECTORY =
+  !app.isPackaged && process.env.ACOUNT_DATA_DIR
+    ? path.resolve(process.env.ACOUNT_DATA_DIR)
+    : path.join(app.getPath("appData"), app.isPackaged ? APP_NAME : `${APP_NAME} Dev`);
+app.setPath("userData", DATA_DIRECTORY);
+
 let mainWindow = null;
 let store = null;
 let autoLockTimer = null;
@@ -46,10 +52,7 @@ if (!singleInstanceLock) {
 }
 
 function dataDirectory() {
-  if (!app.isPackaged && process.env.ACOUNT_DATA_DIR) {
-    return path.resolve(process.env.ACOUNT_DATA_DIR);
-  }
-  return app.isPackaged ? app.getPath("userData") : path.join(app.getPath("appData"), "Acount Dev");
+  return DATA_DIRECTORY;
 }
 
 function storageFilePath() {
@@ -383,13 +386,17 @@ function registerIpcHandlers() {
     return store.deleteAccount(id);
   });
 
-  registerHandler("accounts:copy", async (id, field) => {
+  registerHandler("accounts:copy", async (id, environmentId, field) => {
     resetAutoLock();
     if (field !== "username" && field !== "password") {
       throw new VaultError("INVALID_INPUT", "无法复制该字段。");
     }
     const account = store.getAccount(id);
-    const value = account[field];
+    const environment = account.environments.find((item) => item.id === environmentId);
+    if (!environment) {
+      throw new VaultError("ENVIRONMENT_NOT_FOUND", "没有找到这个环境。");
+    }
+    const value = environment[field];
     if (!value) {
       throw new VaultError("EMPTY_FIELD", field === "password" ? "这个账号还没有填写密码。" : "这个账号还没有填写用户名。");
     }

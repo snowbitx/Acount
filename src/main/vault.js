@@ -20,6 +20,7 @@ const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_ACCOUNTS = 10000;
+const MAX_ENVIRONMENTS = 20;
 const AAD = Buffer.from("acount:vault-format:v1", "utf8");
 
 class VaultError extends Error {
@@ -62,15 +63,59 @@ function validateText(value, label, maxLength, { required = false, trim = true }
   return result;
 }
 
+function normalizeEnvironmentInput(environment) {
+  if (!environment || typeof environment !== "object" || Array.isArray(environment)) {
+    throw new VaultError("INVALID_INPUT", "环境信息格式不正确。");
+  }
+  let id = typeof environment.id === "string" ? environment.id.trim() : "";
+  if (!id) {
+    id = crypto.randomUUID();
+  } else if (id.length < 4 || id.length > 80) {
+    throw new VaultError("INVALID_INPUT", "环境 ID 格式不正确。");
+  }
+  return {
+    id,
+    label: validateText(environment.label, "环境名称", 80, { required: true }),
+    username: validateText(environment.username, "用户名", 300),
+    password: validateText(environment.password, "密码", 4096, { trim: false }),
+    website: validateText(environment.website, "网站", 600),
+  };
+}
+
 function normalizeAccountInput(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new VaultError("INVALID_INPUT", "账号信息格式不正确。");
   }
+  const rawEnvironments = Array.isArray(input.environments)
+    ? input.environments
+    : [
+        {
+          label: "默认环境",
+          username: input.username,
+          password: input.password,
+          website: input.website,
+        },
+      ];
+  if (rawEnvironments.length === 0 || rawEnvironments.length > MAX_ENVIRONMENTS) {
+    throw new VaultError("INVALID_INPUT", `每个账号需要 1–${MAX_ENVIRONMENTS} 个环境。`);
+  }
+  const environments = rawEnvironments.map(normalizeEnvironmentInput);
+  const labels = new Set();
+  const ids = new Set();
+  for (const environment of environments) {
+    const labelKey = environment.label.toLocaleLowerCase();
+    if (labels.has(labelKey)) {
+      throw new VaultError("INVALID_INPUT", "同一账号下的环境名称不能重复。");
+    }
+    if (ids.has(environment.id)) {
+      throw new VaultError("INVALID_INPUT", "环境 ID 不能重复。");
+    }
+    labels.add(labelKey);
+    ids.add(environment.id);
+  }
   return {
     name: validateText(input.name, "账号名称", 120, { required: true }),
-    username: validateText(input.username, "用户名", 300),
-    password: validateText(input.password, "密码", 4096, { trim: false }),
-    website: validateText(input.website, "网站", 600),
+    environments,
     notes: validateText(input.notes, "备注", 6000),
   };
 }
@@ -82,7 +127,19 @@ function normalizeStoredAccount(account) {
   if (typeof account.id !== "string" || account.id.length < 8 || account.id.length > 80) {
     throw new VaultError("INVALID_VAULT", "保险库中的账号 ID 无效。");
   }
-  const normalized = normalizeAccountInput(account);
+  const source = { ...account };
+  if (!Array.isArray(source.environments)) {
+    source.environments = [
+      {
+        id: `${account.id}:default`,
+        label: "默认环境",
+        username: source.username,
+        password: source.password,
+        website: source.website,
+      },
+    ];
+  }
+  const normalized = normalizeAccountInput(source);
   return {
     id: account.id,
     ...normalized,
@@ -409,12 +466,35 @@ class VaultStore {
           if (!needle) {
             return true;
           }
-          return [account.name, account.username, account.website, account.notes]
+          return [
+            account.name,
+            account.notes,
+            ...account.environments.flatMap((environment) => [
+              environment.label,
+              environment.username,
+              environment.website,
+            ]),
+          ]
             .join("\n")
             .toLocaleLowerCase()
             .includes(needle);
         })
-        .map(({ password: _password, ...metadata }) => ({ ...metadata })),
+        .map((account) => ({
+          id: account.id,
+          name: account.name,
+          username: account.environments[0]?.username || "",
+          website: account.environments[0]?.website || "",
+          notes: account.notes,
+          environments: account.environments.map(({ id, label, username, website }) => ({
+            id,
+            label,
+            username,
+            website,
+          })),
+          environmentCount: account.environments.length,
+          createdAt: account.createdAt,
+          updatedAt: account.updatedAt,
+        })),
     );
   }
 
@@ -424,7 +504,10 @@ class VaultStore {
     if (!account) {
       throw new VaultError("ACCOUNT_NOT_FOUND", "没有找到这个账号。");
     }
-    return { ...account };
+    return {
+      ...account,
+      environments: account.environments.map((environment) => ({ ...environment })),
+    };
   }
 
   async persist(nextVault) {

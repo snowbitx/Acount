@@ -47,6 +47,6 @@ contextBridge.exposeInMainWorld("acount", {
     create: (input) => invoke("accounts:create", input),
     update: (id, input) => invoke("accounts:update", id, input),
     remove: (id) => invoke("accounts:delete", id),
-    copyField: (id, field) => invoke("accounts:copy", id, field),
+    copyField: (id, environmentId, field) => invoke("accounts:copy", id, environmentId, field),
   },
 });

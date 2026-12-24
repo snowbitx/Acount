@@ -1364,12 +1364,28 @@ dialog.modal[open] {
 }
 
 .modal-card {
-  width: 620px;
+  display: flex;
+  width: 660px;
+  max-height: calc(100vh - 24px);
+  flex-direction: column;
+  overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.7);
   border-radius: 22px;
   background: #fff;
   box-shadow: 0 30px 90px rgba(3, 8, 24, 0.32);
   padding: 25px 26px 22px;
+}
+
+.modal-card > * {
+  flex-shrink: 0;
+}
+
+.modal-body {
+  min-height: 0;
+  flex: 1 1 auto !important;
+  overflow-y: auto;
+  padding: 2px 6px 2px 2px;
+  margin-right: -4px;
 }
 
 .modal-small {
@@ -1397,6 +1413,232 @@ dialog.modal[open] {
 
 .field-span {
   grid-column: 1 / -1;
+}
+
+.btn-compact {
+  min-height: 34px;
+  border-radius: 10px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+.btn-compact svg {
+  width: 14px;
+  height: 14px;
+}
+
+.environment-section {
+  margin-bottom: 12px;
+  gap: 10px;
+}
+
+.environment-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.environment-title {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 620;
+}
+
+.environment-title em {
+  color: var(--danger);
+  font-style: normal;
+}
+
+.environment-head small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.environment-list {
+  display: grid;
+  padding: 2px 0;
+  gap: 10px;
+}
+
+.environment-editor {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-soft);
+  padding: 11px 12px 12px;
+}
+
+.environment-editor-head {
+  display: flex;
+  margin-bottom: 9px;
+  align-items: center;
+  gap: 8px;
+}
+
+.environment-index {
+  display: grid;
+  width: 25px;
+  height: 25px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 11px;
+  font-weight: 730;
+}
+
+.environment-editor-head .input-wrap {
+  min-height: 38px;
+  flex: 1;
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.environment-editor-head .input-wrap > svg {
+  width: 15px;
+  height: 15px;
+  margin-left: 11px;
+}
+
+.environment-editor-head .input-wrap input {
+  height: 36px;
+  padding-left: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.environment-fields {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr 0.95fr;
+  gap: 8px;
+}
+
+.environment-fields .input-wrap {
+  min-height: 39px;
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.environment-fields .input-wrap > svg {
+  width: 15px;
+  height: 15px;
+  margin-left: 10px;
+}
+
+.environment-fields .input-wrap input {
+  height: 37px;
+  padding: 0 9px 0 7px;
+  font-size: 12.5px;
+}
+
+.environment-fields .input-action {
+  width: 32px;
+  height: 32px;
+}
+
+.environment-remove {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+}
+
+.environment-remove:disabled {
+  opacity: 0.28;
+}
+
+.account-environments {
+  display: grid;
+  margin-top: 14px;
+  gap: 9px;
+}
+
+.account-env-row {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-soft);
+  padding: 10px 9px 9px 11px;
+}
+
+.account-env-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+}
+
+.env-pill {
+  display: inline-flex;
+  max-width: 120px;
+  flex: 0 0 auto;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 680;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.env-site {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.env-username-row {
+  display: flex;
+  min-width: 0;
+  margin-top: 6px;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.env-username {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-env-row .password-row {
+  min-height: 37px;
+  margin-top: 7px;
+  padding: 0 5px 0 10px;
+  border-radius: 10px;
+}
+
+.account-env-row .password-code {
+  font-size: 11.5px;
+}
+
+.account-env-row .copy-password-btn {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 10.5px;
+}
+
+.account-env-row .icon-btn {
+  width: 30px;
+  height: 30px;
+}
+
+.account-main-meta {
+  color: var(--muted);
+  font-size: 12px;
 }
 
 textarea {
@@ -1529,6 +1771,10 @@ textarea:focus {
 
   .main-panel {
     padding: 30px 26px;
+  }
+
+  .environment-fields {
+    grid-template-columns: 1fr;
   }
 }
 
