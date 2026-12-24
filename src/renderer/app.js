@@ -557,7 +557,7 @@ function buildAccountCard(account) {
   const searchActive = state.query.trim().length > 0;
   const isExpanded = state.expandedAccounts.has(account.id);
   const visibleEnvironments =
-    isExpanded || searchActive ? account.environments : account.environments.slice(0, 2);
+    isExpanded || searchActive ? account.environments : account.environments.slice(0, 1);
   const environments = createElement("div", "account-environments");
   for (const environment of visibleEnvironments) {
     const environmentRow = createElement("div", "account-env-row");
@@ -621,16 +621,16 @@ function buildAccountCard(account) {
     environments.append(environmentRow);
   }
 
-  const cardParts = [top, environments];
-  if (!searchActive && account.environments.length > 2) {
-    const toggleButton = createElement("button", "environment-toggle");
+  const cardParts = [top];
+  if (!searchActive && account.environments.length > 1) {
+    const toggleButton = createElement("button", "environment-toggle environment-toggle-top");
     toggleButton.type = "button";
     toggleButton.setAttribute("aria-expanded", String(isExpanded));
     toggleButton.append(
       createElement(
         "span",
         "",
-        isExpanded ? "收起环境" : `展开其余 ${account.environments.length - 2} 个环境`,
+        isExpanded ? "收起环境" : `展开其余 ${account.environments.length - 1} 个环境`,
       ),
       icon("chevron"),
     );
@@ -644,6 +644,7 @@ function buildAccountCard(account) {
     });
     cardParts.push(toggleButton);
   }
+  cardParts.push(environments);
 
   const foot = createElement("div", "account-foot");
   const note = createElement("span", "site-text");

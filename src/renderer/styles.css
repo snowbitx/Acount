@@ -49,6 +49,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+#app {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
 button,
 input,
 textarea {
@@ -728,6 +734,7 @@ textarea::placeholder {
   display: grid;
   width: 100%;
   height: 100%;
+  min-height: 0;
   grid-template-columns: 258px minmax(0, 1fr);
   background: var(--bg);
 }
@@ -984,8 +991,12 @@ textarea::placeholder {
 }
 
 .main-panel {
+  height: 100%;
   min-width: 0;
-  overflow: auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 36px 40px 42px;
 }
 
@@ -1653,9 +1664,18 @@ dialog.modal[open] {
   transition: background 150ms ease, border-color 150ms ease;
 }
 
+.environment-toggle-top {
+  margin-top: 12px;
+  margin-bottom: 9px;
+}
+
 .environment-toggle:hover {
   border-color: #b8c5ff;
   background: var(--accent-soft);
+}
+
+.environment-toggle + .account-environments {
+  margin-top: 0;
 }
 
 .environment-toggle svg {
