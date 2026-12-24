@@ -51,7 +51,6 @@ const elements = {
   exportBackupBtn: $("#export-backup-btn"),
   importBackupBtn: $("#import-backup-btn"),
   toggleTouchIdBtn: $("#toggle-touch-id-btn"),
-  touchIdLabel: $("#touch-id-label"),
   accountDialog: $("#account-dialog"),
   accountForm: $("#account-form"),
   accountKicker: $("#account-kicker"),
@@ -190,7 +189,10 @@ function updateTouchIdUi() {
   elements.touchIdUnlockBtn.classList.toggle("hidden", !(supported && enabled));
   elements.toggleTouchIdBtn.classList.toggle("hidden", !supported);
   const label = enabled ? "关闭 Touch ID 解锁" : "启用 Touch ID 解锁";
-  elements.touchIdLabel.textContent = label;
+  const labelElement = $("#touch-id-label", elements.toggleTouchIdBtn);
+  if (labelElement) {
+    labelElement.textContent = label;
+  }
   elements.toggleTouchIdBtn.title = label;
   elements.toggleTouchIdBtn.setAttribute("aria-label", label);
 }
