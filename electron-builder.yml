@@ -1,0 +1,39 @@
+appId: com.snowbitx.acount
+productName: Acount
+asar: true
+npmRebuild: false
+directories:
+  output: dist
+  buildResources: build
+files:
+  - src/**/*
+  - package.json
+mac:
+  category: public.app-category.productivity
+  icon: build/icon.icns
+  target: dmg
+  identity: "-"
+  hardenedRuntime: true
+  gatekeeperAssess: false
+dmg:
+  title: ${productName} ${version}
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+  contents:
+    - x: 130
+      y: 220
+    - x: 410
+      y: 220
+      type: link
+      path: /Applications
+win:
+  icon: build/icon.ico
+  target: nsis
+  artifactName: ${productName}-${version}-win-${arch}-setup.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Acount
+  artifactName: ${productName}-${version}-win-${arch}-setup.${ext}

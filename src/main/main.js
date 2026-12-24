@@ -1,0 +1,563 @@
+"use strict";
+
+const crypto = require("node:crypto");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  Menu,
+  powerMonitor,
+  safeStorage,
+  systemPreferences,
+} = require("electron");
+const { VaultError, VaultStore } = require("./vault");
+
+const APP_NAME = "Acount";
+const AUTO_LOCK_MS = 10 * 60 * 1000;
+const CLIPBOARD_CLEAR_MS = 30 * 1000;
+
+app.setName(APP_NAME);
+
+let mainWindow = null;
+let store = null;
+let autoLockTimer = null;
+let clipboardTimer = null;
+let clipboardDigest = null;
+let pendingImportPath = null;
+let quitting = false;
+
+const singleInstanceLock = app.requestSingleInstanceLock();
+
+if (!singleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) {
+        mainWindow.restore();
+      }
+      mainWindow.focus();
+    }
+  });
+}
+
+function dataDirectory() {
+  if (!app.isPackaged && process.env.ACOUNT_DATA_DIR) {
+    return path.resolve(process.env.ACOUNT_DATA_DIR);
+  }
+  return app.isPackaged ? app.getPath("userData") : path.join(app.getPath("appData"), "Acount Dev");
+}
+
+function storageFilePath() {
+  return path.join(dataDirectory(), "vault.json");
+}
+
+function preferencesFilePath() {
+  return path.join(dataDirectory(), "preferences.json");
+}
+
+async function readPreferences() {
+  try {
+    const raw = await fs.readFile(preferencesFilePath(), "utf8");
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function writePreferences(preferences) {
+  const target = preferencesFilePath();
+  const directory = path.dirname(target);
+  const temp = `${target}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  try {
+    await fs.writeFile(temp, JSON.stringify(preferences, null, 2), { mode: 0o600 });
+    await fs.rename(temp, target);
+  } catch (error) {
+    await fs.unlink(temp).catch(() => {});
+    throw error;
+  }
+}
+
+async function updatePreferences(patch) {
+  const current = await readPreferences();
+  const next = { ...current, ...patch };
+  for (const [key, value] of Object.entries(next)) {
+    if (value === null || value === undefined) {
+      delete next[key];
+    }
+  }
+  await writePreferences(next);
+  return next;
+}
+
+async function readThemePreference() {
+  const preferences = await readPreferences();
+  return preferences.theme === "light" || preferences.theme === "dark" ? preferences.theme : null;
+}
+
+async function writeThemePreference(theme) {
+  if (theme !== "light" && theme !== "dark") {
+    throw new VaultError("INVALID_INPUT", "主题设置无效。");
+  }
+  await updatePreferences({ theme });
+}
+
+async function touchIdSupported() {
+  if (process.platform !== "darwin") {
+    return false;
+  }
+  try {
+    return (await safeStorage.isAsyncEncryptionAvailable()) && systemPreferences.canPromptTouchID();
+  } catch {
+    return false;
+  }
+}
+
+async function readTouchIdBlob() {
+  const preferences = await readPreferences();
+  const blob = preferences.touchIdBlob;
+  return typeof blob === "string" && blob.length > 0 && blob.length <= 8192 ? blob : null;
+}
+
+async function getTouchIdState() {
+  const supported = await touchIdSupported();
+  const blob = await readTouchIdBlob();
+  return { supported, enabled: supported && Boolean(blob) };
+}
+
+async function promptTouchId(reason) {
+  try {
+    await systemPreferences.promptTouchID(reason);
+  } catch {
+    throw new VaultError("TOUCH_ID_FAILED", "Touch ID 验证未通过或已取消。");
+  }
+}
+
+async function storeCurrentSessionKeyForTouchId() {
+  const key = store.getSessionKey();
+  try {
+    const encrypted = await safeStorage.encryptStringAsync(key.toString("base64"));
+    await updatePreferences({ touchIdBlob: encrypted.toString("base64") });
+  } finally {
+    key.fill(0);
+  }
+}
+
+async function clearTouchIdCredential() {
+  const preferences = await readPreferences();
+  if (preferences.touchIdBlob) {
+    await updatePreferences({ touchIdBlob: null });
+  }
+}
+
+function resetAutoLock() {
+  if (autoLockTimer) {
+    clearTimeout(autoLockTimer);
+    autoLockTimer = null;
+  }
+  if (store && store.isUnlocked()) {
+    autoLockTimer = setTimeout(() => lockVault("idle"), AUTO_LOCK_MS);
+  }
+}
+
+function digestText(text) {
+  return crypto.createHash("sha256").update(text, "utf8").digest();
+}
+
+function clearOwnClipboard() {
+  if (clipboardTimer) {
+    clearTimeout(clipboardTimer);
+    clipboardTimer = null;
+  }
+  if (clipboardDigest) {
+    try {
+      const currentDigest = digestText(clipboard.readText());
+      if (
+        currentDigest.length === clipboardDigest.length &&
+        crypto.timingSafeEqual(currentDigest, clipboardDigest)
+      ) {
+        clipboard.clear();
+      }
+    } catch {
+      clipboard.clear();
+    }
+    clipboardDigest.fill(0);
+    clipboardDigest = null;
+  }
+}
+
+function copySensitiveText(text) {
+  clearOwnClipboard();
+  clipboard.writeText(text);
+  clipboardDigest = digestText(text);
+  clipboardTimer = setTimeout(clearOwnClipboard, CLIPBOARD_CLEAR_MS);
+}
+
+function lockVault(reason = "manual") {
+  if (store) {
+    store.lock();
+  }
+  if (autoLockTimer) {
+    clearTimeout(autoLockTimer);
+    autoLockTimer = null;
+  }
+  clearOwnClipboard();
+  pendingImportPath = null;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("vault:locked", { reason });
+  }
+}
+
+function registerHandler(channel, handler) {
+  ipcMain.handle(channel, async (_event, ...args) => {
+    try {
+      return { ok: true, data: await handler(...args) };
+    } catch (error) {
+      if (error instanceof VaultError) {
+        return { ok: false, error: { code: error.code, message: error.message } };
+      }
+      console.error(`[${channel}]`, error && error.message ? error.message : "Unexpected error");
+      return {
+        ok: false,
+        error: { code: "INTERNAL_ERROR", message: "操作没有完成，请稍后重试。" },
+      };
+    }
+  });
+}
+
+function registerIpcHandlers() {
+  registerHandler("vault:status", async () => ({
+    exists: await store.exists(),
+    unlocked: store.isUnlocked(),
+    platform: process.platform,
+    touchId: await getTouchIdState(),
+  }));
+
+  registerHandler("preferences:get-theme", () => readThemePreference());
+
+  registerHandler("preferences:set-theme", (theme) => writeThemePreference(theme));
+
+  registerHandler("vault:create", async (password) => {
+    await clearTouchIdCredential();
+    await store.create(password);
+    resetAutoLock();
+    return { accounts: store.listAccounts(), touchId: await getTouchIdState() };
+  });
+
+  registerHandler("vault:unlock", async (password) => {
+    await store.unlock(password);
+    resetAutoLock();
+    return { accounts: store.listAccounts(), touchId: await getTouchIdState() };
+  });
+
+  registerHandler("vault:lock", async () => {
+    lockVault("manual");
+    return true;
+  });
+
+  registerHandler("vault:change-password", async (currentPassword, newPassword) => {
+    await store.changePassword(currentPassword, newPassword);
+    if (await readTouchIdBlob()) {
+      try {
+        await storeCurrentSessionKeyForTouchId();
+      } catch {
+        await clearTouchIdCredential().catch(() => {});
+      }
+    }
+    resetAutoLock();
+    return { touchId: await getTouchIdState() };
+  });
+
+  registerHandler("vault:activity", async () => {
+    resetAutoLock();
+    return true;
+  });
+
+  registerHandler("vault:reset", async (confirmation) => {
+    if (confirmation !== "重置") {
+      throw new VaultError("INVALID_INPUT", "请输入“重置”确认删除。");
+    }
+    await clearTouchIdCredential();
+    await store.reset();
+    lockVault("reset");
+    return true;
+  });
+
+  registerHandler("touch-id:enable", async () => {
+    if (!(await touchIdSupported())) {
+      throw new VaultError("TOUCH_ID_UNAVAILABLE", "这台设备当前无法使用 Touch ID 解锁。");
+    }
+    store.requireUnlocked();
+    await promptTouchId("启用 Touch ID 解锁 Acount");
+    await storeCurrentSessionKeyForTouchId();
+    return getTouchIdState();
+  });
+
+  registerHandler("touch-id:disable", async () => {
+    await clearTouchIdCredential();
+    return getTouchIdState();
+  });
+
+  registerHandler("touch-id:unlock", async () => {
+    if (!(await touchIdSupported())) {
+      throw new VaultError("TOUCH_ID_UNAVAILABLE", "这台设备当前无法使用 Touch ID 解锁。");
+    }
+    const blob = await readTouchIdBlob();
+    if (!blob) {
+      throw new VaultError("TOUCH_ID_NOT_ENABLED", "尚未启用 Touch ID 解锁，请先用主密码解锁。");
+    }
+    await promptTouchId("解锁 Acount 保险库");
+    let decoded;
+    let key;
+    try {
+      let decryptResult = await safeStorage.decryptStringAsync(Buffer.from(blob, "base64"));
+      if (decryptResult.shouldReEncrypt) {
+        decryptResult = await safeStorage.decryptStringAsync(Buffer.from(blob, "base64"));
+        const refreshed = await safeStorage.encryptStringAsync(decryptResult.result);
+        await updatePreferences({ touchIdBlob: refreshed.toString("base64") });
+      }
+      decoded = decryptResult.result;
+      key = Buffer.from(decoded, "base64");
+    } catch {
+      await clearTouchIdCredential();
+      throw new VaultError(
+        "TOUCH_ID_INVALID",
+        "Touch ID 解锁凭据已失效，请使用主密码解锁并重新启用。",
+      );
+    } finally {
+      decoded = null;
+    }
+    if (!key || key.length !== 32) {
+      if (key) {
+        key.fill(0);
+      }
+      await clearTouchIdCredential();
+      throw new VaultError(
+        "TOUCH_ID_INVALID",
+        "Touch ID 解锁凭据已失效，请使用主密码解锁并重新启用。",
+      );
+    }
+    try {
+      await store.unlockWithSessionKey(key);
+    } catch (error) {
+      await clearTouchIdCredential();
+      throw error instanceof VaultError
+        ? error
+        : new VaultError(
+            "TOUCH_ID_INVALID",
+            "Touch ID 解锁凭据已失效，请使用主密码解锁并重新启用。",
+          );
+    }
+    resetAutoLock();
+    return { accounts: store.listAccounts(), touchId: await getTouchIdState() };
+  });
+
+  registerHandler("accounts:list", async (query) => {
+    resetAutoLock();
+    return store.listAccounts(query);
+  });
+
+  registerHandler("accounts:get", async (id) => {
+    resetAutoLock();
+    return store.getAccount(id);
+  });
+
+  registerHandler("accounts:create", async (input) => {
+    resetAutoLock();
+    return store.createAccount(input);
+  });
+
+  registerHandler("accounts:update", async (id, input) => {
+    resetAutoLock();
+    return store.updateAccount(id, input);
+  });
+
+  registerHandler("accounts:delete", async (id) => {
+    resetAutoLock();
+    return store.deleteAccount(id);
+  });
+
+  registerHandler("accounts:copy", async (id, field) => {
+    resetAutoLock();
+    if (field !== "username" && field !== "password") {
+      throw new VaultError("INVALID_INPUT", "无法复制该字段。");
+    }
+    const account = store.getAccount(id);
+    const value = account[field];
+    if (!value) {
+      throw new VaultError("EMPTY_FIELD", field === "password" ? "这个账号还没有填写密码。" : "这个账号还没有填写用户名。");
+    }
+    copySensitiveText(value);
+    return { copied: true, clearAfterSeconds: CLIPBOARD_CLEAR_MS / 1000 };
+  });
+
+  registerHandler("backup:export", async () => {
+    store.requireUnlocked();
+    const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: "导出加密备份",
+      defaultPath: path.join(app.getPath("documents"), `Acount-backup-${date}.acvault`),
+      filters: [{ name: "Acount 加密备份", extensions: ["acvault"] }],
+    });
+    if (result.canceled || !result.filePath) {
+      return { cancelled: true };
+    }
+    const destination = result.filePath.toLowerCase().endsWith(".acvault")
+      ? result.filePath
+      : `${result.filePath}.acvault`;
+    await store.exportBackup(destination);
+    resetAutoLock();
+    return { cancelled: false, path: destination };
+  });
+
+  registerHandler("backup:choose", async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: "选择加密备份",
+      properties: ["openFile"],
+      filters: [
+        { name: "Acount 加密备份", extensions: ["acvault"] },
+        { name: "所有文件", extensions: ["*"] },
+      ],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { cancelled: true };
+    }
+    pendingImportPath = result.filePaths[0];
+    return { cancelled: false, name: path.basename(pendingImportPath) };
+  });
+
+  registerHandler("backup:import", async (password) => {
+    if (!pendingImportPath) {
+      throw new VaultError("INVALID_INPUT", "请先选择要恢复的备份文件。");
+    }
+    const accounts = await store.importBackup(pendingImportPath, password);
+    await clearTouchIdCredential();
+    pendingImportPath = null;
+    resetAutoLock();
+    return { accounts, touchId: await getTouchIdState() };
+  });
+}
+
+function buildApplicationMenu() {
+  if (process.platform !== "darwin") {
+    return;
+  }
+  const template = [
+    {
+      label: APP_NAME,
+      submenu: [
+        { role: "about" },
+        { type: "separator" },
+        { role: "hide" },
+        { role: "hideOthers" },
+        { role: "unhide" },
+        { type: "separator" },
+        { role: "quit" },
+      ],
+    },
+    {
+      label: "编辑",
+      submenu: [
+        { role: "undo", label: "撤销" },
+        { role: "redo", label: "重做" },
+        { type: "separator" },
+        { role: "cut", label: "剪切" },
+        { role: "copy", label: "复制" },
+        { role: "paste", label: "粘贴" },
+        { role: "pasteAndMatchStyle", label: "粘贴并匹配样式" },
+        { role: "delete", label: "删除" },
+        { role: "selectAll", label: "全选" },
+      ],
+    },
+    {
+      label: "窗口",
+      submenu: [
+        { role: "minimize", label: "最小化" },
+        { role: "zoom", label: "缩放" },
+        { type: "separator" },
+        { role: "front", label: "前置全部窗口" },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1180,
+    height: 760,
+    minWidth: 920,
+    minHeight: 620,
+    show: false,
+    title: APP_NAME,
+    backgroundColor: "#101828",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+      devTools: !app.isPackaged,
+    },
+  });
+
+  mainWindow.setMenuBarVisibility(false);
+  mainWindow.webContents.session.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  mainWindow.webContents.on("will-navigate", (event) => event.preventDefault());
+  mainWindow.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  mainWindow.once("ready-to-show", () => mainWindow.show());
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+    if (!quitting) {
+      lockVault("window-closed");
+    }
+  });
+
+  mainWindow.loadFile(path.join(__dirname, "..", "renderer", "index.html"));
+}
+
+app.whenReady().then(() => {
+  if (!singleInstanceLock) {
+    return;
+  }
+  store = new VaultStore(storageFilePath());
+  registerIpcHandlers();
+  buildApplicationMenu();
+  createWindow();
+
+  powerMonitor.on("lock-screen", () => lockVault("system-lock"));
+  powerMonitor.on("suspend", () => lockVault("suspend"));
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+app.on("before-quit", () => {
+  quitting = true;
+  if (store) {
+    store.lock();
+  }
+  clearOwnClipboard();
+  if (autoLockTimer) {
+    clearTimeout(autoLockTimer);
+    autoLockTimer = null;
+  }
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") {
+    app.quit();
+  }
+});

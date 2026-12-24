@@ -1,0 +1,52 @@
+"use strict";
+
+const { contextBridge, ipcRenderer } = require("electron");
+
+async function invoke(channel, ...args) {
+  const response = await ipcRenderer.invoke(channel, ...args);
+  if (!response || response.ok !== true) {
+    const error = new Error(response?.error?.message || "操作没有完成，请稍后重试。");
+    error.code = response?.error?.code || "UNKNOWN_ERROR";
+    throw error;
+  }
+  return response.data;
+}
+
+contextBridge.exposeInMainWorld("acount", {
+  platform: process.platform,
+  preferences: {
+    getTheme: () => invoke("preferences:get-theme"),
+    setTheme: (theme) => invoke("preferences:set-theme", theme),
+  },
+  touchId: {
+    enable: () => invoke("touch-id:enable"),
+    disable: () => invoke("touch-id:disable"),
+    unlock: () => invoke("touch-id:unlock"),
+  },
+  vault: {
+    status: () => invoke("vault:status"),
+    create: (password) => invoke("vault:create", password),
+    unlock: (password) => invoke("vault:unlock", password),
+    lock: () => invoke("vault:lock"),
+    reset: (confirmation) => invoke("vault:reset", confirmation),
+    changePassword: (currentPassword, newPassword) =>
+      invoke("vault:change-password", currentPassword, newPassword),
+    activity: () => invoke("vault:activity"),
+    exportBackup: () => invoke("backup:export"),
+    chooseBackup: () => invoke("backup:choose"),
+    importBackup: (password) => invoke("backup:import", password),
+    onLocked: (callback) => {
+      const listener = (_event, payload) => callback(payload);
+      ipcRenderer.on("vault:locked", listener);
+      return () => ipcRenderer.removeListener("vault:locked", listener);
+    },
+  },
+  accounts: {
+    list: (query) => invoke("accounts:list", query),
+    get: (id) => invoke("accounts:get", id),
+    create: (input) => invoke("accounts:create", input),
+    update: (id, input) => invoke("accounts:update", id, input),
+    remove: (id) => invoke("accounts:delete", id),
+    copyField: (id, field) => invoke("accounts:copy", id, field),
+  },
+});

@@ -1,0 +1,563 @@
+"use strict";
+
+const crypto = require("node:crypto");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { promisify } = require("node:util");
+
+const scryptAsync = promisify(crypto.scrypt);
+
+const FORMAT_VERSION = 1;
+const KDF = Object.freeze({
+  name: "scrypt",
+  N: 32768,
+  r: 8,
+  p: 1,
+});
+const SCRYPT_MAXMEM = 64 * 1024 * 1024;
+const KEY_BYTES = 32;
+const SALT_BYTES = 16;
+const IV_BYTES = 12;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_ACCOUNTS = 10000;
+const AAD = Buffer.from("acount:vault-format:v1", "utf8");
+
+class VaultError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = "VaultError";
+    this.code = code;
+  }
+}
+
+function normalizeMasterPassword(password, label = "主密码") {
+  if (typeof password !== "string") {
+    throw new VaultError("INVALID_PASSWORD", `${label}格式不正确。`);
+  }
+  const normalized = password.normalize("NFC");
+  const length = Array.from(normalized).length;
+  if (length < 8) {
+    throw new VaultError("WEAK_PASSWORD", `${label}至少需要 8 个字符。`);
+  }
+  if (length > 1024) {
+    throw new VaultError("INVALID_PASSWORD", `${label}不能超过 1024 个字符。`);
+  }
+  return normalized;
+}
+
+function validateText(value, label, maxLength, { required = false, trim = true } = {}) {
+  if (value === undefined || value === null) {
+    value = "";
+  }
+  if (typeof value !== "string") {
+    throw new VaultError("INVALID_INPUT", `${label}格式不正确。`);
+  }
+  const result = trim ? value.trim() : value;
+  if (required && result.length === 0) {
+    throw new VaultError("INVALID_INPUT", `请填写${label}。`);
+  }
+  if (Array.from(result).length > maxLength) {
+    throw new VaultError("INVALID_INPUT", `${label}不能超过 ${maxLength} 个字符。`);
+  }
+  return result;
+}
+
+function normalizeAccountInput(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new VaultError("INVALID_INPUT", "账号信息格式不正确。");
+  }
+  return {
+    name: validateText(input.name, "账号名称", 120, { required: true }),
+    username: validateText(input.username, "用户名", 300),
+    password: validateText(input.password, "密码", 4096, { trim: false }),
+    website: validateText(input.website, "网站", 600),
+    notes: validateText(input.notes, "备注", 6000),
+  };
+}
+
+function normalizeStoredAccount(account) {
+  if (!account || typeof account !== "object") {
+    throw new VaultError("INVALID_VAULT", "保险库内容已损坏。");
+  }
+  if (typeof account.id !== "string" || account.id.length < 8 || account.id.length > 80) {
+    throw new VaultError("INVALID_VAULT", "保险库中的账号 ID 无效。");
+  }
+  const normalized = normalizeAccountInput(account);
+  return {
+    id: account.id,
+    ...normalized,
+    createdAt: typeof account.createdAt === "string" ? account.createdAt : new Date(0).toISOString(),
+    updatedAt: typeof account.updatedAt === "string" ? account.updatedAt : new Date(0).toISOString(),
+  };
+}
+
+function validateVault(vault) {
+  if (!vault || typeof vault !== "object" || vault.version !== FORMAT_VERSION) {
+    throw new VaultError("INVALID_VAULT", "保险库版本不受支持或内容已损坏。");
+  }
+  if (!Array.isArray(vault.accounts) || vault.accounts.length > MAX_ACCOUNTS) {
+    throw new VaultError("INVALID_VAULT", "保险库内容已损坏。");
+  }
+  const seen = new Set();
+  const accounts = vault.accounts.map((account) => {
+    const normalized = normalizeStoredAccount(account);
+    if (seen.has(normalized.id)) {
+      throw new VaultError("INVALID_VAULT", "保险库中存在重复账号。");
+    }
+    seen.add(normalized.id);
+    return normalized;
+  });
+  return {
+    version: FORMAT_VERSION,
+    accounts,
+  };
+}
+
+async function deriveKey(password, salt) {
+  const normalized = Buffer.from(password.normalize("NFC"), "utf8");
+  try {
+    return Buffer.from(
+      await scryptAsync(normalized, salt, KEY_BYTES, {
+        N: KDF.N,
+        r: KDF.r,
+        p: KDF.p,
+        maxmem: SCRYPT_MAXMEM,
+      }),
+    );
+  } finally {
+    normalized.fill(0);
+  }
+}
+
+function encryptVault(vault, key, salt) {
+  const iv = crypto.randomBytes(IV_BYTES);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  cipher.setAAD(AAD);
+  const plaintext = Buffer.from(JSON.stringify(vault), "utf8");
+  try {
+    const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return {
+      version: FORMAT_VERSION,
+      kdf: {
+        name: KDF.name,
+        N: KDF.N,
+        r: KDF.r,
+        p: KDF.p,
+        salt: salt.toString("base64"),
+      },
+      cipher: {
+        name: "aes-256-gcm",
+        iv: iv.toString("base64"),
+        tag: tag.toString("base64"),
+        data: ciphertext.toString("base64"),
+      },
+    };
+  } finally {
+    plaintext.fill(0);
+  }
+}
+
+function parseEnvelope(raw) {
+  let envelope;
+  try {
+    envelope = JSON.parse(raw);
+  } catch {
+    throw new VaultError("INVALID_VAULT", "保险库文件已损坏，无法读取。");
+  }
+  const kdf = envelope && envelope.kdf;
+  const cipher = envelope && envelope.cipher;
+  if (
+    !envelope ||
+    envelope.version !== FORMAT_VERSION ||
+    !kdf ||
+    kdf.name !== KDF.name ||
+    kdf.N !== KDF.N ||
+    kdf.r !== KDF.r ||
+    kdf.p !== KDF.p ||
+    !cipher ||
+    cipher.name !== "aes-256-gcm" ||
+    typeof kdf.salt !== "string" ||
+    typeof cipher.iv !== "string" ||
+    typeof cipher.tag !== "string" ||
+    typeof cipher.data !== "string"
+  ) {
+    throw new VaultError("UNSUPPORTED_VAULT", "保险库格式不受支持或文件已损坏。");
+  }
+  let salt;
+  let iv;
+  let tag;
+  let data;
+  try {
+    salt = Buffer.from(kdf.salt, "base64");
+    iv = Buffer.from(cipher.iv, "base64");
+    tag = Buffer.from(cipher.tag, "base64");
+    data = Buffer.from(cipher.data, "base64");
+  } catch {
+    throw new VaultError("INVALID_VAULT", "保险库文件已损坏，无法读取。");
+  }
+  if (salt.length !== SALT_BYTES || iv.length !== IV_BYTES || tag.length !== 16) {
+    throw new VaultError("INVALID_VAULT", "保险库文件已损坏，无法读取。");
+  }
+  return { salt, iv, tag, data };
+}
+
+async function readFileBounded(filePath) {
+  let stat;
+  try {
+    stat = await fs.stat(filePath);
+  } catch (error) {
+    if (error && error.code === "ENOENT") {
+      throw new VaultError("VAULT_NOT_FOUND", "没有找到本地保险库。");
+    }
+    throw new VaultError("IO_ERROR", "读取保险库失败，请检查文件权限。");
+  }
+  if (!stat.isFile()) {
+    throw new VaultError("INVALID_VAULT", "保险库路径不是有效文件。");
+  }
+  if (stat.size > MAX_FILE_BYTES) {
+    throw new VaultError("INVALID_VAULT", "保险库文件过大，无法安全读取。");
+  }
+  return fs.readFile(filePath, "utf8");
+}
+
+function decryptParsedEnvelope(parsed, key) {
+  const { iv, tag, data } = parsed;
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAAD(AAD);
+  decipher.setAuthTag(tag);
+  let plaintext;
+  try {
+    plaintext = Buffer.concat([decipher.update(data), decipher.final()]);
+  } catch (error) {
+    throw new VaultError("INVALID_PASSWORD", "主密码错误，或保险库文件已损坏。");
+  }
+  try {
+    return validateVault(JSON.parse(plaintext.toString("utf8")));
+  } catch (error) {
+    if (error instanceof VaultError) {
+      throw error;
+    }
+    throw new VaultError("INVALID_VAULT", "保险库内容已损坏。");
+  } finally {
+    if (plaintext) {
+      plaintext.fill(0);
+    }
+  }
+}
+
+async function decryptEnvelope(raw, password) {
+  const parsed = parseEnvelope(raw);
+  const key = await deriveKey(password, parsed.salt);
+  try {
+    const vault = decryptParsedEnvelope(parsed, key);
+    return { key, salt: parsed.salt, vault };
+  } catch (error) {
+    key.fill(0);
+    throw error;
+  }
+}
+
+function decryptEnvelopeWithKey(raw, key) {
+  if (!Buffer.isBuffer(key) || key.length !== KEY_BYTES) {
+    throw new VaultError("INVALID_INPUT", "设备解锁凭据无效。");
+  }
+  const parsed = parseEnvelope(raw);
+  return {
+    salt: parsed.salt,
+    vault: decryptParsedEnvelope(parsed, key),
+  };
+}
+
+async function atomicWrite(filePath, data) {
+  const directory = path.dirname(filePath);
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  const tempPath = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+  let handle;
+  try {
+    handle = await fs.open(tempPath, "wx", 0o600);
+    await handle.writeFile(data);
+    await handle.sync();
+    await handle.close();
+    handle = null;
+    await fs.rename(tempPath, filePath);
+    try {
+      const dirHandle = await fs.open(directory, "r");
+      await dirHandle.sync();
+      await dirHandle.close();
+    } catch {
+      // Directory fsync is not available on every platform.
+    }
+  } catch (error) {
+    if (handle) {
+      await handle.close().catch(() => {});
+    }
+    await fs.unlink(tempPath).catch(() => {});
+    if (error instanceof VaultError) {
+      throw error;
+    }
+    throw new VaultError("IO_ERROR", "保存失败，请检查磁盘空间和文件权限。");
+  }
+}
+
+function sortAccounts(accounts) {
+  return accounts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+class VaultStore {
+  constructor(filePath) {
+    this.filePath = filePath;
+    this.key = null;
+    this.salt = null;
+    this.vault = null;
+  }
+
+  async exists() {
+    try {
+      const stat = await fs.stat(this.filePath);
+      return stat.isFile();
+    } catch {
+      return false;
+    }
+  }
+
+  isUnlocked() {
+    return Boolean(this.key && this.salt && this.vault);
+  }
+
+  lock() {
+    if (this.key) {
+      this.key.fill(0);
+    }
+    if (this.salt) {
+      this.salt.fill(0);
+    }
+    this.key = null;
+    this.salt = null;
+    this.vault = null;
+  }
+
+  requireUnlocked() {
+    if (!this.isUnlocked()) {
+      throw new VaultError("LOCKED", "保险库已锁定，请先输入主密码。");
+    }
+  }
+
+  async create(password) {
+    if (await this.exists()) {
+      throw new VaultError("ALREADY_EXISTS", "本地已经存在保险库。");
+    }
+    const normalized = normalizeMasterPassword(password);
+    const salt = crypto.randomBytes(SALT_BYTES);
+    const key = await deriveKey(normalized, salt);
+    const vault = { version: FORMAT_VERSION, accounts: [] };
+    const envelope = encryptVault(vault, key, salt);
+    try {
+      await atomicWrite(this.filePath, JSON.stringify(envelope, null, 2));
+    } catch (error) {
+      key.fill(0);
+      salt.fill(0);
+      throw error;
+    }
+    this.lock();
+    this.key = key;
+    this.salt = salt;
+    this.vault = vault;
+  }
+
+  async unlock(password) {
+    normalizeMasterPassword(password);
+    const raw = await readFileBounded(this.filePath);
+    const decrypted = await decryptEnvelope(raw, password);
+    this.lock();
+    this.key = decrypted.key;
+    this.salt = decrypted.salt;
+    this.vault = decrypted.vault;
+  }
+
+  getSessionKey() {
+    this.requireUnlocked();
+    return Buffer.from(this.key);
+  }
+
+  async unlockWithSessionKey(key) {
+    if (!Buffer.isBuffer(key) || key.length !== KEY_BYTES) {
+      if (Buffer.isBuffer(key)) {
+        key.fill(0);
+      }
+      throw new VaultError("INVALID_INPUT", "设备解锁凭据无效。");
+    }
+    try {
+      const raw = await readFileBounded(this.filePath);
+      const decrypted = decryptEnvelopeWithKey(raw, key);
+      this.lock();
+      this.key = key;
+      this.salt = decrypted.salt;
+      this.vault = decrypted.vault;
+    } catch (error) {
+      key.fill(0);
+      throw error;
+    }
+  }
+
+  listAccounts(query = "") {
+    this.requireUnlocked();
+    const needle = typeof query === "string" ? query.trim().toLocaleLowerCase() : "";
+    return sortAccounts(
+      this.vault.accounts
+        .filter((account) => {
+          if (!needle) {
+            return true;
+          }
+          return [account.name, account.username, account.website, account.notes]
+            .join("\n")
+            .toLocaleLowerCase()
+            .includes(needle);
+        })
+        .map(({ password: _password, ...metadata }) => ({ ...metadata })),
+    );
+  }
+
+  getAccount(id) {
+    this.requireUnlocked();
+    const account = this.vault.accounts.find((item) => item.id === id);
+    if (!account) {
+      throw new VaultError("ACCOUNT_NOT_FOUND", "没有找到这个账号。");
+    }
+    return { ...account };
+  }
+
+  async persist(nextVault) {
+    this.requireUnlocked();
+    const envelope = encryptVault(nextVault, this.key, this.salt);
+    await atomicWrite(this.filePath, JSON.stringify(envelope, null, 2));
+    this.vault = nextVault;
+  }
+
+  async createAccount(input) {
+    this.requireUnlocked();
+    if (this.vault.accounts.length >= MAX_ACCOUNTS) {
+      throw new VaultError("TOO_MANY_ACCOUNTS", "账号数量已达到上限。");
+    }
+    const now = new Date().toISOString();
+    const account = {
+      id: crypto.randomUUID(),
+      ...normalizeAccountInput(input),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const nextVault = {
+      version: FORMAT_VERSION,
+      accounts: [...this.vault.accounts, account],
+    };
+    await this.persist(nextVault);
+    return this.listAccounts();
+  }
+
+  async updateAccount(id, input) {
+    this.requireUnlocked();
+    const index = this.vault.accounts.findIndex((item) => item.id === id);
+    if (index === -1) {
+      throw new VaultError("ACCOUNT_NOT_FOUND", "没有找到这个账号。");
+    }
+    const existing = this.vault.accounts[index];
+    const updated = {
+      id: existing.id,
+      ...normalizeAccountInput(input),
+      createdAt: existing.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    const accounts = [...this.vault.accounts];
+    accounts[index] = updated;
+    await this.persist({ version: FORMAT_VERSION, accounts });
+    return this.listAccounts();
+  }
+
+  async deleteAccount(id) {
+    this.requireUnlocked();
+    const accounts = this.vault.accounts.filter((item) => item.id !== id);
+    if (accounts.length === this.vault.accounts.length) {
+      throw new VaultError("ACCOUNT_NOT_FOUND", "没有找到这个账号。");
+    }
+    await this.persist({ version: FORMAT_VERSION, accounts });
+    return this.listAccounts();
+  }
+
+  async changePassword(currentPassword, newPassword) {
+    this.requireUnlocked();
+    normalizeMasterPassword(currentPassword, "当前主密码");
+    normalizeMasterPassword(newPassword, "新主密码");
+    const candidate = await deriveKey(currentPassword, this.salt);
+    let matches = false;
+    try {
+      matches = candidate.length === this.key.length && crypto.timingSafeEqual(candidate, this.key);
+    } finally {
+      candidate.fill(0);
+    }
+    if (!matches) {
+      throw new VaultError("INVALID_PASSWORD", "当前主密码不正确。");
+    }
+    const nextSalt = crypto.randomBytes(SALT_BYTES);
+    const nextKey = await deriveKey(newPassword, nextSalt);
+    const envelope = encryptVault(this.vault, nextKey, nextSalt);
+    try {
+      await atomicWrite(this.filePath, JSON.stringify(envelope, null, 2));
+    } catch (error) {
+      nextKey.fill(0);
+      nextSalt.fill(0);
+      throw error;
+    }
+    this.key.fill(0);
+    this.salt.fill(0);
+    this.key = nextKey;
+    this.salt = nextSalt;
+  }
+
+  async exportBackup(destination) {
+    this.requireUnlocked();
+    if (typeof destination !== "string" || destination.length === 0) {
+      throw new VaultError("INVALID_INPUT", "备份路径无效。");
+    }
+    if (path.resolve(destination) === path.resolve(this.filePath)) {
+      throw new VaultError("INVALID_INPUT", "请选择其他位置保存备份。");
+    }
+    const raw = await readFileBounded(this.filePath);
+    await atomicWrite(destination, raw);
+  }
+
+  async importBackup(source, password) {
+    if (typeof source !== "string" || source.length === 0) {
+      throw new VaultError("INVALID_INPUT", "备份文件无效。");
+    }
+    normalizeMasterPassword(password);
+    const raw = await readFileBounded(source);
+    const decrypted = await decryptEnvelope(raw, password);
+    try {
+      await atomicWrite(this.filePath, raw);
+    } catch (error) {
+      decrypted.key.fill(0);
+      decrypted.salt.fill(0);
+      throw error;
+    }
+    this.lock();
+    this.key = decrypted.key;
+    this.salt = decrypted.salt;
+    this.vault = decrypted.vault;
+    return this.listAccounts();
+  }
+
+  async reset() {
+    this.lock();
+    await fs.unlink(this.filePath).catch((error) => {
+      if (!error || error.code !== "ENOENT") {
+        throw new VaultError("IO_ERROR", "删除本地保险库失败。");
+      }
+    });
+  }
+}
+
+module.exports = {
+  VaultError,
+  VaultStore,
+  KDF,
+};

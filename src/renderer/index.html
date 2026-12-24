@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Acount</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <svg class="svg-sprite" aria-hidden="true">
+      <symbol id="icon-lock" viewBox="0 0 24 24">
+        <rect x="5" y="10" width="14" height="10" rx="3"></rect>
+        <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
+        <path d="M12 14v2.5"></path>
+      </symbol>
+      <symbol id="icon-search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="6.5"></circle>
+        <path d="m16 16 4.2 4.2"></path>
+      </symbol>
+      <symbol id="icon-plus" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14"></path>
+      </symbol>
+      <symbol id="icon-eye" viewBox="0 0 24 24">
+        <path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z"></path>
+        <circle cx="12" cy="12" r="2.7"></circle>
+      </symbol>
+      <symbol id="icon-eye-off" viewBox="0 0 24 24">
+        <path d="m3 3 18 18"></path>
+        <path d="M10.6 6.2A9.9 9.9 0 0 1 12 6c6.1 0 9.5 6 9.5 6a16.5 16.5 0 0 1-2.2 2.9"></path>
+        <path d="M6.2 6.8C3.8 8.5 2.5 12 2.5 12s3.4 6 9.5 6c1.4 0 2.7-.3 3.8-.7"></path>
+        <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"></path>
+      </symbol>
+      <symbol id="icon-copy" viewBox="0 0 24 24">
+        <rect x="8" y="8" width="11" height="11" rx="2"></rect>
+        <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path>
+      </symbol>
+      <symbol id="icon-edit" viewBox="0 0 24 24">
+        <path d="m14.5 5.5 4 4"></path>
+        <path d="M5 19l1-4L16.8 4.2a1.4 1.4 0 0 1 2 0l1 1a1.4 1.4 0 0 1 0 2L9 18l-4 1Z"></path>
+      </symbol>
+      <symbol id="icon-trash" viewBox="0 0 24 24">
+        <path d="M4 7h16"></path>
+        <path d="M9 7V4h6v3"></path>
+        <path d="m6.5 7 .8 12h9.4l.8-12"></path>
+        <path d="M10 11v4.5M14 11v4.5"></path>
+      </symbol>
+      <symbol id="icon-shield" viewBox="0 0 24 24">
+        <path d="M12 3 4.5 6v5.3c0 4.5 3 7.8 7.5 9.7 4.5-1.9 7.5-5.2 7.5-9.7V6L12 3Z"></path>
+        <path d="m9 12 2 2 4-4"></path>
+      </symbol>
+      <symbol id="icon-download" viewBox="0 0 24 24">
+        <path d="M12 4v11"></path>
+        <path d="m7.5 11 4.5 4.5 4.5-4.5"></path>
+        <path d="M5 20h14"></path>
+      </symbol>
+      <symbol id="icon-upload" viewBox="0 0 24 24">
+        <path d="M12 16V5"></path>
+        <path d="m7.5 9 4.5-4.5L16.5 9"></path>
+        <path d="M5 20h14"></path>
+      </symbol>
+      <symbol id="icon-key" viewBox="0 0 24 24">
+        <circle cx="8" cy="15" r="4"></circle>
+        <path d="m11 12 8-8 2 2-2 2 2 2-3 3-2-2-3 3"></path>
+      </symbol>
+      <symbol id="icon-close" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M18 6 6 18"></path>
+      </symbol>
+      <symbol id="icon-warning" viewBox="0 0 24 24">
+        <path d="M12 3.5 21 19H3L12 3.5Z"></path>
+        <path d="M12 9v4M12 16.5v.1"></path>
+      </symbol>
+      <symbol id="icon-globe" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9"></circle>
+        <path d="M3.5 12h17M12 3c2.3 2.4 3.5 5.4 3.5 9s-1.2 6.6-3.5 9c-2.3-2.4-3.5-5.4-3.5-9S9.7 5.4 12 3Z"></path>
+      </symbol>
+      <symbol id="icon-user" viewBox="0 0 24 24">
+        <circle cx="12" cy="8" r="4"></circle>
+        <path d="M4.5 20c.7-4 3.3-6 7.5-6s6.8 2 7.5 6"></path>
+      </symbol>
+      <symbol id="icon-chevron" viewBox="0 0 24 24">
+        <path d="m9 6 6 6-6 6"></path>
+      </symbol>
+      <symbol id="icon-dots" viewBox="0 0 24 24">
+        <circle cx="5" cy="12" r="1"></circle>
+        <circle cx="12" cy="12" r="1"></circle>
+        <circle cx="19" cy="12" r="1"></circle>
+      </symbol>
+      <symbol id="icon-moon" viewBox="0 0 24 24">
+        <path d="M20 15.2A8.5 8.5 0 0 1 8.8 4a8.5 8.5 0 1 0 11.2 11.2Z"></path>
+      </symbol>
+      <symbol id="icon-sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6"></path>
+      </symbol>
+      <symbol id="icon-fingerprint" viewBox="0 0 24 24">
+        <path d="M12 10.4A3.2 3.2 0 0 0 8.8 13.6c0 2.2-.4 4.3-1.1 6"></path>
+        <path d="M12 6.5a7 7 0 0 1 7 7c0 2.2-.1 4.2-.5 6"></path>
+        <path d="M12 14c0 2.8-.5 5.3-1.4 7.4"></path>
+        <path d="M14.5 20.1c.7-1.9 1.1-4 1.1-6.1a3.6 3.6 0 0 0-3.6-3.6"></path>
+        <path d="M6.3 12.2c.5-3.1 2.8-5.5 5.7-5.5"></path>
+        <path d="M4.8 15.7c.5-1.1.8-2.3.8-3.5C5.6 8.7 8.5 5.8 12 5.8"></path>
+      </symbol>
+    </svg>
+
+    <div id="app">
+      <section id="setup-screen" class="auth-screen hidden" aria-labelledby="setup-title">
+        <div class="aurora aurora-one"></div>
+        <div class="aurora aurora-two"></div>
+        <button class="theme-toggle auth-theme-toggle" data-theme-toggle type="button" aria-label="切换主题">
+          <svg><use href="#icon-moon"></use></svg>
+          <span data-theme-label>切换主题</span>
+        </button>
+        <div class="auth-layout">
+          <div class="auth-story">
+            <div class="brand brand-light">
+              <span class="brand-mark"><svg><use href="#icon-lock"></use></svg></span>
+              <span class="brand-name">Acount</span>
+            </div>
+            <div class="story-copy">
+              <span class="eyebrow">LOCAL · PRIVATE · SIMPLE</span>
+              <h1>你的账号，<br />只留在这台电脑。</h1>
+              <p>一个足够简单的本地密码簿。无需注册、无需联网，只记住一个主密码。</p>
+            </div>
+            <ul class="feature-list">
+              <li>
+                <span class="feature-icon"><svg><use href="#icon-shield"></use></svg></span>
+                <span><strong>本地加密</strong><small>账号内容以 AES-256-GCM 加密保存</small></span>
+              </li>
+              <li>
+                <span class="feature-icon"><svg><use href="#icon-lock"></use></svg></span>
+                <span><strong>自动上锁</strong><small>闲置或系统休眠时自动锁定保险库</small></span>
+              </li>
+              <li>
+                <span class="feature-icon"><svg><use href="#icon-download"></use></svg></span>
+                <span><strong>随身迁移</strong><small>导出加密备份，在另一台电脑恢复</small></span>
+              </li>
+            </ul>
+          </div>
+
+          <div class="auth-panel">
+            <form id="setup-form" class="auth-card" novalidate>
+              <div class="card-kicker">第一次使用</div>
+              <h2 id="setup-title">创建你的密码簿</h2>
+              <p class="card-lead">设置一个只属于你的主密码，用来加密所有账号信息。</p>
+
+              <label class="field">
+                <span>主密码</span>
+                <div class="input-wrap">
+                  <svg><use href="#icon-key"></use></svg>
+                  <input
+                    id="setup-password"
+                    type="password"
+                    minlength="8"
+                    maxlength="1024"
+                    autocomplete="new-password"
+                    placeholder="至少 8 个字符"
+                    required
+                  />
+                </div>
+              </label>
+
+              <div class="strength" id="setup-strength" data-level="0" aria-live="polite">
+                <div class="strength-bars"><i></i><i></i><i></i><i></i></div>
+                <span>输入主密码</span>
+              </div>
+
+              <label class="field">
+                <span>确认主密码</span>
+                <div class="input-wrap">
+                  <svg><use href="#icon-lock"></use></svg>
+                  <input
+                    id="setup-confirm"
+                    type="password"
+                    maxlength="1024"
+                    autocomplete="new-password"
+                    placeholder="再次输入主密码"
+                    required
+                  />
+                </div>
+              </label>
+
+              <div class="notice notice-warning">
+                <svg><use href="#icon-warning"></use></svg>
+                <p>主密码不会上传，也无法找回。请务必记住它。</p>
+              </div>
+
+              <p class="form-error hidden" id="setup-error" role="alert"></p>
+              <button class="btn btn-primary btn-full" id="setup-submit" type="submit">
+                创建本地保险库
+                <svg><use href="#icon-chevron"></use></svg>
+              </button>
+              <p class="privacy-note">
+                <svg><use href="#icon-shield"></use></svg>
+                账号数据仅保存在这台设备，不会联网
+              </p>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <section id="lock-screen" class="auth-screen locked-screen hidden" aria-labelledby="lock-title">
+        <div class="aurora aurora-one"></div>
+        <div class="aurora aurora-three"></div>
+        <button class="theme-toggle auth-theme-toggle" data-theme-toggle type="button" aria-label="切换主题">
+          <svg><use href="#icon-moon"></use></svg>
+          <span data-theme-label>切换主题</span>
+        </button>
+        <div class="lock-layout">
+          <div class="brand brand-light">
+            <span class="brand-mark"><svg><use href="#icon-lock"></use></svg></span>
+            <span class="brand-name">Acount</span>
+          </div>
+
+          <form id="unlock-form" class="lock-card" novalidate>
+            <div class="lock-orb">
+              <svg><use href="#icon-lock"></use></svg>
+            </div>
+            <div class="card-kicker">本地保险库</div>
+            <h1 id="lock-title">欢迎回来</h1>
+            <p class="card-lead">输入主密码，查看保存在这台电脑上的账号。</p>
+
+            <label class="field">
+              <span>主密码</span>
+              <div class="input-wrap">
+                <svg><use href="#icon-key"></use></svg>
+                <input
+                  id="unlock-password"
+                  type="password"
+                  maxlength="1024"
+                  autocomplete="current-password"
+                  placeholder="输入主密码"
+                  required
+                />
+              </div>
+            </label>
+
+            <p class="form-error hidden" id="unlock-error" role="alert"></p>
+            <button class="btn btn-primary btn-full" id="unlock-submit" type="submit">
+              解锁保险库
+              <svg><use href="#icon-chevron"></use></svg>
+            </button>
+            <button class="btn btn-secondary btn-full touch-id-btn hidden" id="touch-id-unlock-btn" type="button">
+              <svg><use href="#icon-fingerprint"></use></svg>
+              使用 Touch ID 解锁
+            </button>
+
+            <div class="auth-links">
+              <button class="link-btn" id="restore-from-lock" type="button">
+                <svg><use href="#icon-upload"></use></svg>
+                从加密备份恢复
+              </button>
+              <button class="link-btn link-danger" id="reset-from-lock" type="button">清除本地数据</button>
+            </div>
+          </form>
+
+          <p class="lock-foot">
+            <svg><use href="#icon-shield"></use></svg>
+            数据离线保存，仅此设备可读
+          </p>
+        </div>
+      </section>
+
+      <section id="vault-screen" class="workspace hidden" aria-label="账号保险库">
+        <aside class="sidebar">
+          <div class="sidebar-top">
+            <div class="brand brand-light">
+              <span class="brand-mark"><svg><use href="#icon-lock"></use></svg></span>
+              <span class="brand-name">Acount</span>
+            </div>
+            <p class="brand-subtitle">本地加密账号簿</p>
+
+            <label class="search-box">
+              <svg><use href="#icon-search"></use></svg>
+              <input id="search-input" type="search" placeholder="搜索账号、用户名或网站…" autocomplete="off" />
+              <button id="clear-search" class="search-clear hidden" type="button" aria-label="清除搜索">
+                <svg><use href="#icon-close"></use></svg>
+              </button>
+            </label>
+
+            <nav class="side-nav" aria-label="保险库导航">
+              <button class="nav-item active" type="button">
+                <span><svg><use href="#icon-shield"></use></svg>全部账号</span>
+                <span class="count-pill" id="sidebar-count">0</span>
+              </button>
+            </nav>
+          </div>
+
+          <div class="sidebar-middle">
+            <div class="local-card">
+              <span class="local-card-icon"><svg><use href="#icon-shield"></use></svg></span>
+              <div>
+                <strong>仅存于本机</strong>
+                <p>账号内容已加密，不会上传到任何服务器。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="sidebar-bottom">
+            <button class="side-action hidden" id="toggle-touch-id-btn" type="button">
+              <svg><use href="#icon-fingerprint"></use></svg>
+              <span id="touch-id-label">启用 Touch ID 解锁</span>
+            </button>
+            <button class="side-action theme-toggle" data-theme-toggle type="button" aria-label="切换主题">
+              <svg><use href="#icon-moon"></use></svg>
+              <span data-theme-label>切换主题</span>
+            </button>
+            <button class="side-action" id="change-password-btn" type="button">
+              <svg><use href="#icon-key"></use></svg>
+              <span>修改主密码</span>
+            </button>
+            <button class="side-action" id="export-backup-btn" type="button">
+              <svg><use href="#icon-download"></use></svg>
+              <span>导出加密备份</span>
+            </button>
+            <button class="side-action" id="import-backup-btn" type="button">
+              <svg><use href="#icon-upload"></use></svg>
+              <span>恢复加密备份</span>
+            </button>
+            <button class="side-action side-lock" id="lock-btn" type="button">
+              <svg><use href="#icon-lock"></use></svg>
+              <span>立即锁定</span>
+              <kbd>⌘/Ctrl+L</kbd>
+            </button>
+          </div>
+        </aside>
+
+        <main class="main-panel">
+          <header class="topbar">
+            <div>
+              <span class="eyebrow eyebrow-dark">YOUR ACCOUNTS</span>
+              <h1 id="list-title">我的账号</h1>
+              <p id="list-subtitle">所有账号信息都经过本地加密</p>
+            </div>
+            <button class="btn btn-primary" id="add-account-btn" type="button">
+              <svg><use href="#icon-plus"></use></svg>
+              添加账号
+            </button>
+          </header>
+
+          <section id="accounts-grid" class="accounts-grid" aria-live="polite"></section>
+
+          <section id="empty-state" class="empty-state hidden">
+            <div class="empty-art">
+              <span class="empty-ring ring-one"></span>
+              <span class="empty-ring ring-two"></span>
+              <div class="empty-lock"><svg><use href="#icon-lock"></use></svg></div>
+              <span class="float-dot dot-one"></span>
+              <span class="float-dot dot-two"></span>
+            </div>
+            <h2 id="empty-title">还没有保存任何账号</h2>
+            <p id="empty-copy">把常用网站的账号和密码记下来，下一次登录时不用再费力回忆。</p>
+            <button class="btn btn-primary" id="empty-add-btn" type="button">
+              <svg><use href="#icon-plus"></use></svg>
+              添加第一个账号
+            </button>
+          </section>
+        </main>
+      </section>
+    </div>
+
+    <dialog id="account-dialog" class="modal">
+      <form id="account-form" class="modal-card" novalidate>
+        <div class="modal-head">
+          <div>
+            <span class="card-kicker" id="account-kicker">新条目</span>
+            <h2 id="account-dialog-title">添加账号</h2>
+          </div>
+          <button class="icon-btn modal-close" type="button" data-close-dialog aria-label="关闭">
+            <svg><use href="#icon-close"></use></svg>
+          </button>
+        </div>
+
+        <div class="form-grid">
+          <label class="field field-span">
+            <span>账号名称 <em>*</em></span>
+            <div class="input-wrap">
+              <svg><use href="#icon-globe"></use></svg>
+              <input id="account-name" type="text" maxlength="120" placeholder="例如：GitHub、公司邮箱" autocomplete="off" required />
+            </div>
+          </label>
+
+          <label class="field">
+            <span>用户名 / 邮箱</span>
+            <div class="input-wrap">
+              <svg><use href="#icon-user"></use></svg>
+              <input id="account-username" type="text" maxlength="300" placeholder="name@example.com" autocomplete="off" />
+            </div>
+          </label>
+
+          <label class="field">
+            <span>密码</span>
+            <div class="input-wrap">
+              <svg><use href="#icon-key"></use></svg>
+              <input id="account-password" type="password" maxlength="4096" placeholder="输入或粘贴密码" autocomplete="new-password" />
+              <button class="input-action" id="toggle-account-password" type="button" aria-label="显示密码">
+                <svg><use href="#icon-eye"></use></svg>
+              </button>
+            </div>
+          </label>
+
+          <label class="field field-span">
+            <span>网站</span>
+            <div class="input-wrap">
+              <svg><use href="#icon-globe"></use></svg>
+              <input id="account-website" type="text" maxlength="600" placeholder="https://example.com" autocomplete="off" />
+            </div>
+          </label>
+
+          <label class="field field-span">
+            <span>备注</span>
+            <textarea id="account-notes" maxlength="6000" rows="3" placeholder="可填写安全问题、绑定手机号或其他提示"></textarea>
+          </label>
+        </div>
+
+        <p class="form-error hidden" id="account-error" role="alert"></p>
+
+        <div class="modal-foot">
+          <button class="btn btn-danger-ghost hidden" id="delete-account-btn" type="button">
+            <svg><use href="#icon-trash"></use></svg>
+            删除
+          </button>
+          <span class="modal-foot-spacer"></span>
+          <button class="btn btn-secondary" type="button" data-close-dialog>取消</button>
+          <button class="btn btn-primary" id="save-account-btn" type="submit">
+            保存账号
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="password-dialog" class="modal">
+      <form id="password-form" class="modal-card modal-small" novalidate>
+        <div class="modal-head">
+          <div>
+            <span class="card-kicker">安全设置</span>
+            <h2>修改主密码</h2>
+          </div>
+          <button class="icon-btn modal-close" type="button" data-close-dialog aria-label="关闭">
+            <svg><use href="#icon-close"></use></svg>
+          </button>
+        </div>
+
+        <label class="field">
+          <span>当前主密码</span>
+          <div class="input-wrap">
+            <svg><use href="#icon-key"></use></svg>
+            <input id="current-master-password" type="password" maxlength="1024" autocomplete="current-password" required />
+          </div>
+        </label>
+
+        <label class="field">
+          <span>新主密码</span>
+          <div class="input-wrap">
+            <svg><use href="#icon-lock"></use></svg>
+            <input id="new-master-password" type="password" minlength="8" maxlength="1024" autocomplete="new-password" placeholder="至少 8 个字符" required />
+          </div>
+        </label>
+
+        <div class="strength" id="password-strength" data-level="0" aria-live="polite">
+          <div class="strength-bars"><i></i><i></i><i></i><i></i></div>
+          <span>输入新主密码</span>
+        </div>
+
+        <label class="field">
+          <span>确认新主密码</span>
+          <div class="input-wrap">
+            <svg><use href="#icon-lock"></use></svg>
+            <input id="confirm-master-password" type="password" maxlength="1024" autocomplete="new-password" required />
+          </div>
+        </label>
+
+        <p class="form-error hidden" id="password-error" role="alert"></p>
+        <div class="modal-foot">
+          <span class="modal-foot-spacer"></span>
+          <button class="btn btn-secondary" type="button" data-close-dialog>取消</button>
+          <button class="btn btn-primary" id="save-password-btn" type="submit">更新主密码</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="import-dialog" class="modal">
+      <form id="import-form" class="modal-card modal-small" novalidate>
+        <div class="modal-head">
+          <div>
+            <span class="card-kicker">加密备份</span>
+            <h2>恢复备份</h2>
+          </div>
+          <button class="icon-btn modal-close" type="button" data-close-dialog aria-label="关闭">
+            <svg><use href="#icon-close"></use></svg>
+          </button>
+        </div>
+        <p class="modal-copy">
+          将使用备份文件 <strong id="import-file-name"></strong> 替换当前保险库。请输入创建该备份时的主密码。
+        </p>
+        <label class="field">
+          <span>备份的主密码</span>
+          <div class="input-wrap">
+            <svg><use href="#icon-key"></use></svg>
+            <input id="import-password" type="password" maxlength="1024" autocomplete="off" required />
+          </div>
+        </label>
+        <p class="form-error hidden" id="import-error" role="alert"></p>
+        <div class="modal-foot">
+          <span class="modal-foot-spacer"></span>
+          <button class="btn btn-secondary" type="button" data-close-dialog>取消</button>
+          <button class="btn btn-primary" id="confirm-import-btn" type="submit">解锁并恢复</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="confirm-dialog" class="modal">
+      <form id="confirm-form" class="modal-card modal-small">
+        <div class="modal-head">
+          <div>
+            <span class="card-kicker">请确认</span>
+            <h2 id="confirm-title">确认操作</h2>
+          </div>
+          <button class="icon-btn modal-close" type="button" data-confirm-cancel aria-label="关闭">
+            <svg><use href="#icon-close"></use></svg>
+          </button>
+        </div>
+        <p class="modal-copy" id="confirm-message"></p>
+        <div class="modal-foot">
+          <span class="modal-foot-spacer"></span>
+          <button class="btn btn-secondary" type="button" data-confirm-cancel>取消</button>
+          <button class="btn btn-danger" id="confirm-action-btn" type="submit">确认删除</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="reset-dialog" class="modal">
+      <form id="reset-form" class="modal-card modal-small" novalidate>
+        <div class="modal-head">
+          <div>
+            <span class="card-kicker">危险操作</span>
+            <h2>清除本地保险库？</h2>
+          </div>
+          <button class="icon-btn modal-close" type="button" data-close-dialog aria-label="关闭">
+            <svg><use href="#icon-close"></use></svg>
+          </button>
+        </div>
+        <div class="notice notice-danger">
+          <svg><use href="#icon-warning"></use></svg>
+          <p>这会永久删除这台电脑上的全部账号记录和保险库文件，无法撤销。</p>
+        </div>
+        <label class="field">
+          <span>请输入“重置”确认</span>
+          <div class="input-wrap">
+            <svg><use href="#icon-trash"></use></svg>
+            <input id="reset-confirmation" type="text" placeholder="重置" autocomplete="off" required />
+          </div>
+        </label>
+        <p class="form-error hidden" id="reset-error" role="alert"></p>
+        <div class="modal-foot">
+          <span class="modal-foot-spacer"></span>
+          <button class="btn btn-secondary" type="button" data-close-dialog>取消</button>
+          <button class="btn btn-danger" id="confirm-reset-btn" type="submit">永久清除</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite">
+      <span class="toast-icon"><svg><use href="#icon-shield"></use></svg></span>
+      <span id="toast-message"></span>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
