@@ -24,16 +24,6 @@
       <symbol id="icon-plus" viewBox="0 0 24 24">
         <path d="M12 5v14M5 12h14"></path>
       </symbol>
-      <symbol id="icon-eye" viewBox="0 0 24 24">
-        <path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z"></path>
-        <circle cx="12" cy="12" r="2.7"></circle>
-      </symbol>
-      <symbol id="icon-eye-off" viewBox="0 0 24 24">
-        <path d="m3 3 18 18"></path>
-        <path d="M10.6 6.2A9.9 9.9 0 0 1 12 6c6.1 0 9.5 6 9.5 6a16.5 16.5 0 0 1-2.2 2.9"></path>
-        <path d="M6.2 6.8C3.8 8.5 2.5 12 2.5 12s3.4 6 9.5 6c1.4 0 2.7-.3 3.8-.7"></path>
-        <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"></path>
-      </symbol>
       <symbol id="icon-copy" viewBox="0 0 24 24">
         <rect x="8" y="8" width="11" height="11" rx="2"></rect>
         <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path>
@@ -534,21 +524,27 @@
               </div>
             </label>
 
-            <label class="field field-span">
-              <span>分组</span>
-              <div class="input-wrap">
+            <div class="field field-span group-select-field">
+              <label for="account-group">分组</label>
+              <div class="input-wrap group-select-input-wrap" id="group-select-wrap">
                 <svg><use href="#icon-folder"></use></svg>
                 <input
                   id="account-group"
                   type="text"
                   maxlength="60"
-                  list="group-options"
                   placeholder="选择或输入分组（可选），如：工作、个人、银行"
                   autocomplete="off"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded="false"
+                  aria-controls="group-select-menu"
                 />
+                <button class="group-select-chevron" id="group-select-toggle" type="button" tabindex="-1" aria-label="展开分组列表">
+                  <svg><use href="#icon-chevron"></use></svg>
+                </button>
               </div>
-              <datalist id="group-options"></datalist>
-            </label>
+              <div class="group-select-menu hidden" id="group-select-menu" role="listbox" aria-label="可选分组"></div>
+            </div>
 
             <div class="field field-span environment-section">
               <div class="environment-head">

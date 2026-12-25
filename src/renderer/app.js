@@ -130,7 +130,9 @@ const elements = {
   accountDialogTitle: $("#account-dialog-title"),
   accountName: $("#account-name"),
   accountGroup: $("#account-group"),
-  groupOptions: $("#group-options"),
+  groupSelectMenu: $("#group-select-menu"),
+  groupSelectToggle: $("#group-select-toggle"),
+  groupSelectWrap: $("#group-select-wrap"),
   accountNotes: $("#account-notes"),
   accountError: $("#account-error"),
   saveAccountBtn: $("#save-account-btn"),
@@ -465,16 +467,10 @@ function clearExpandedAccounts() {
   state.expandedAccounts.clear();
 }
 
-function setPasswordVisibility(input, button, visible) {
-  input.type = visible ? "text" : "password";
-  button.setAttribute("aria-label", visible ? "隐藏密码" : "显示密码");
-  const use = $("use", button);
-  use.setAttribute("href", visible ? "#icon-eye-off" : "#icon-eye");
-}
-
 function resetAccountForm() {
   elements.accountForm.reset();
   clearError(elements.accountError);
+  closeGroupMenu();
   state.environmentDrafts = [];
   elements.environmentList.replaceChildren();
   elements.deleteAccountBtn.classList.add("hidden");
@@ -577,23 +573,17 @@ function renderEnvironmentEditors() {
     const passwordWrap = createElement("div", "input-wrap");
     passwordWrap.append(icon("key"));
     const passwordInput = document.createElement("input");
-    passwordInput.type = "password";
+    passwordInput.type = "text";
+    passwordInput.className = "password-plain-input";
     passwordInput.maxLength = 4096;
     passwordInput.placeholder = "密码";
     passwordInput.value = draft.password;
-    passwordInput.autocomplete = "new-password";
+    passwordInput.autocomplete = "off";
     passwordInput.setAttribute("aria-label", `凭据 ${index + 1} 密码`);
     passwordInput.addEventListener("input", () => {
       draft.password = passwordInput.value;
     });
-    const passwordToggle = createElement("button", "input-action");
-    passwordToggle.type = "button";
-    passwordToggle.setAttribute("aria-label", "显示密码");
-    passwordToggle.append(icon("eye"));
-    passwordToggle.addEventListener("click", () => {
-      setPasswordVisibility(passwordInput, passwordToggle, passwordInput.type === "password");
-    });
-    passwordWrap.append(passwordInput, passwordToggle);
+    passwordWrap.append(passwordInput);
 
     const websiteWrap = createElement("div", "input-wrap");
     websiteWrap.append(icon("globe"));
@@ -649,7 +639,8 @@ function clearSensitiveUi() {
   elements.todoQuickPriority.value = "medium";
   elements.ungroupedCount.textContent = "0";
   elements.groupNavList.replaceChildren();
-  elements.groupOptions.replaceChildren();
+  elements.groupSelectMenu.replaceChildren();
+  closeGroupMenu();
   elements.searchInput.value = "";
   elements.clearSearch.classList.add("hidden");
   elements.unlockPassword.value = "";
@@ -909,13 +900,6 @@ function renderGroupNav() {
     state.activeView === "accounts" && state.selectedGroup === null,
   );
 
-  elements.groupOptions.replaceChildren(
-    ...items.map((item) => {
-      const option = document.createElement("option");
-      option.value = item.name;
-      return option;
-    }),
-  );
   elements.clearGroupFilterBtn.classList.toggle("hidden", state.selectedGroup === null);
 }
 
@@ -963,21 +947,6 @@ function filteredAccounts() {
 
 function isDefaultLabel(label) {
   return !label || label.trim() === "" || label.trim() === "默认环境";
-}
-
-function togglePasswordVisibility(accountId, environmentId, { detail = false } = {}) {
-  const key = `${accountId}:${environmentId}`;
-  const targetSet = detail ? state.detailHiddenPasswords : state.hiddenPasswords;
-  if (targetSet.has(key)) {
-    targetSet.delete(key);
-  } else {
-    targetSet.add(key);
-  }
-  if (detail) {
-    renderAccountDetail();
-  } else {
-    renderAccounts();
-  }
 }
 
 async function copyAccountField(accountId, environmentId, field) {
@@ -1067,27 +1036,17 @@ function createIconActionButton(iconName, label, onClick, className = "icon-btn"
 }
 
 function buildPasswordBox(account, environment, { detail = false } = {}) {
-  const passwordKey = `${account.id}:${environment.id}`;
-  const targetSet = detail ? state.detailHiddenPasswords : state.hiddenPasswords;
-  const isHidden = targetSet.has(passwordKey);
   const hasPassword = Boolean(environment.password);
   const passwordRow = createElement("div", detail ? "detail-password-row" : "password-row");
   const passwordCode = createElement(
     "code",
-    `${detail ? "detail-password-code" : "password-code"}${isHidden ? "" : " visible"}`,
-    isHidden ? "••••••••••••" : environment.password || "未填写密码",
+    `${detail ? "detail-password-code" : "password-code"} visible`,
+    environment.password || "未填写密码",
   );
-  passwordCode.title = !isHidden && environment.password ? environment.password : "";
+  passwordCode.title = environment.password || "";
   passwordRow.append(passwordCode);
 
   if (hasPassword) {
-    passwordRow.append(
-      createIconActionButton(
-        isHidden ? "eye-off" : "eye",
-        isHidden ? "显示密码" : "隐藏密码",
-        () => togglePasswordVisibility(account.id, environment.id, { detail }),
-      ),
-    );
     const copyButton = createElement(
       "button",
       detail ? "copy-password-btn" : "copy-icon-btn",
@@ -2156,6 +2115,164 @@ async function clearCompletedTodos() {
   }
 }
 
+let groupMenuOptions = [];
+let groupMenuActiveIndex = -1;
+let groupMenuSuppressFocus = false;
+
+function isGroupMenuOpen() {
+  return elements.groupSelectMenu && !elements.groupSelectMenu.classList.contains("hidden");
+}
+
+function closeGroupMenu() {
+  if (!elements.groupSelectMenu) {
+    return;
+  }
+  elements.groupSelectMenu.classList.add("hidden");
+  elements.groupSelectMenu.replaceChildren();
+  elements.groupSelectWrap?.classList.remove("is-open");
+  elements.accountGroup.setAttribute("aria-expanded", "false");
+  groupMenuActiveIndex = -1;
+}
+
+function selectGroupMenuValue(value) {
+  elements.accountGroup.value = value;
+  closeGroupMenu();
+  groupMenuSuppressFocus = true;
+  elements.accountGroup.focus({ preventScroll: true });
+  groupMenuSuppressFocus = false;
+}
+
+function renderGroupMenu({ highlightActive = false, filter = true } = {}) {
+  const query = filter ? elements.accountGroup.value.trim().toLocaleLowerCase() : "";
+  const groups = [];
+  const seen = new Set();
+  for (const item of state.groups) {
+    const name = (item.name || item || "").trim();
+    if (name && !seen.has(name.toLocaleLowerCase())) {
+      seen.add(name.toLocaleLowerCase());
+      groups.push(name);
+    }
+  }
+  for (const account of state.accounts) {
+    const name = (account.group || "").trim();
+    if (name && !seen.has(name.toLocaleLowerCase())) {
+      seen.add(name.toLocaleLowerCase());
+      groups.push(name);
+    }
+  }
+  groups.sort((a, b) => a.localeCompare(b, "zh-CN"));
+
+  groupMenuOptions = groups.filter(
+    (name) => !query || name.toLocaleLowerCase().includes(query) || name.toLocaleLowerCase() === query,
+  );
+  groupMenuOptions.push("");
+
+  elements.groupSelectMenu.replaceChildren();
+
+  groupMenuOptions.forEach((name, index) => {
+    const isCurrent = elements.accountGroup.value.trim() === name;
+    const isSelectedHighlight = isCurrent || (highlightActive && index === groupMenuActiveIndex);
+    const option = createElement(
+      "button",
+      `group-select-option${isSelectedHighlight ? " is-highlighted" : ""}${isCurrent ? " is-selected" : ""}`,
+    );
+    option.type = "button";
+    option.tabIndex = -1;
+    option.dataset.index = String(index);
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", String(isCurrent));
+
+    if (name) {
+      const left = createElement("span", "group-select-option-label");
+      left.append(icon("folder"), createElement("span", "", name));
+      option.append(left);
+    } else {
+      const left = createElement("span", "group-select-option-label group-option-none");
+      left.append(icon("close"), createElement("span", "", "不分组"));
+      option.append(left);
+    }
+
+    if (isCurrent) {
+      const check = icon("check");
+      check.classList.add("group-option-check");
+      option.append(check);
+    }
+
+    option.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+    });
+    option.addEventListener("click", (event) => {
+      event.stopPropagation();
+      selectGroupMenuValue(name);
+    });
+    elements.groupSelectMenu.append(option);
+  });
+
+  const trimmed = elements.accountGroup.value.trim();
+  if (trimmed && !groups.some((name) => name.toLocaleLowerCase() === trimmed.toLocaleLowerCase())) {
+    const createHint = createElement("div", "group-select-hint");
+    createHint.textContent = `回车将新建并使用分组「${trimmed}」`;
+    elements.groupSelectMenu.append(createHint);
+  } else if (groups.length === 0) {
+    const createHint = createElement("div", "group-select-hint");
+    createHint.textContent = "输入名称后回车即可创建分组";
+    elements.groupSelectMenu.append(createHint);
+  }
+
+  elements.groupSelectMenu.classList.remove("hidden");
+  elements.groupSelectWrap?.classList.add("is-open");
+  elements.accountGroup.setAttribute("aria-expanded", "true");
+}
+
+function openGroupMenu({ highlightActive = false, filter = false } = {}) {
+  groupMenuActiveIndex = highlightActive ? 0 : -1;
+  renderGroupMenu({ highlightActive, filter });
+  if (highlightActive) {
+    updateGroupMenuHighlight();
+  }
+}
+
+function updateGroupMenuHighlight() {
+  const options = $$(".group-select-option", elements.groupSelectMenu);
+  options.forEach((option, index) => {
+    option.classList.toggle("is-highlighted", index === groupMenuActiveIndex);
+  });
+  options[groupMenuActiveIndex]?.scrollIntoView({ block: "nearest" });
+}
+
+function handleGroupInputKeydown(event) {
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (!isGroupMenuOpen()) {
+      openGroupMenu({ highlightActive: true });
+      groupMenuActiveIndex = event.key === "ArrowDown" ? 0 : Math.max(0, groupMenuOptions.length - 1);
+    } else {
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      groupMenuActiveIndex = (groupMenuActiveIndex + delta + groupMenuOptions.length) % groupMenuOptions.length;
+    }
+    renderGroupMenu({ highlightActive: true, filter: false });
+    updateGroupMenuHighlight();
+    return;
+  }
+  if (event.key === "Escape") {
+    if (isGroupMenuOpen()) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeGroupMenu();
+    }
+    return;
+  }
+  if (event.key === "Enter") {
+    if (isGroupMenuOpen() && groupMenuActiveIndex >= 0 && groupMenuOptions[groupMenuActiveIndex] !== undefined) {
+      event.preventDefault();
+      selectGroupMenuValue(groupMenuOptions[groupMenuActiveIndex]);
+    } else {
+      event.preventDefault();
+      closeGroupMenu();
+    }
+  }
+}
+
 function askConfirm({ title, message, actionLabel = "确认删除" }) {
   return new Promise((resolve) => {
     state.confirmResolver = resolve;
@@ -2440,6 +2557,33 @@ function bindEvents() {
   elements.clearGroupFilterBtn.addEventListener("click", () => setGroupFilter(null));
   elements.addGroupBtn.addEventListener("click", () => openGroupDialog());
   elements.groupForm.addEventListener("submit", handleGroupFormSubmit);
+  elements.accountGroup.addEventListener("focus", () => {
+    if (!groupMenuSuppressFocus) {
+      openGroupMenu();
+    }
+  });
+  elements.accountGroup.addEventListener("input", () => {
+    groupMenuActiveIndex = -1;
+    renderGroupMenu();
+  });
+  elements.accountGroup.addEventListener("keydown", handleGroupInputKeydown);
+  elements.groupSelectToggle.addEventListener("click", (event) => {
+    event.preventDefault();
+    if (isGroupMenuOpen()) {
+      closeGroupMenu();
+    } else {
+      elements.accountGroup.focus();
+      openGroupMenu();
+    }
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!isGroupMenuOpen()) {
+      return;
+    }
+    if (!event.target.closest(".group-select-field")) {
+      closeGroupMenu();
+    }
+  });
   elements.groupDeleteBtn.addEventListener("click", () => {
     void handleGroupDelete();
   });
@@ -2706,6 +2850,7 @@ function bindEvents() {
   });
 
   elements.accountDialog.addEventListener("close", resetAccountForm);
+  elements.accountDialog.addEventListener("close", closeGroupMenu);
   elements.detailEditBtn.addEventListener("click", () => {
     if (state.detailAccountId) {
       void openAccountForEdit(state.detailAccountId);

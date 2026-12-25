@@ -1,6 +1,6 @@
 {
   "name": "acount",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "A simple local encrypted account and password notebook for macOS and Windows.",
   "main": "src/main/main.js",
   "author": "snowbitx",
