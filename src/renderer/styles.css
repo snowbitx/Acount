@@ -122,6 +122,10 @@ svg {
   width: 5px;
 }
 
+.side-nav {
+  flex-shrink: 0;
+}
+
 .brand {
   display: inline-flex;
   align-items: center;
@@ -2915,6 +2919,450 @@ body.todo-sorting * {
 .select-input option {
   background: var(--surface);
   color: var(--ink);
+}
+
+/* Memos view */
+
+.memo-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 22px;
+  align-items: center;
+  gap: 12px;
+}
+
+.memo-quick-form {
+  display: flex;
+  flex: 1 1 360px;
+  height: 44px;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  padding: 0 6px 0 13px;
+}
+
+.memo-quick-form:focus-within {
+  border-color: var(--accent);
+}
+
+.memo-quick-icon {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.memo-quick-form input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.memo-search-box {
+  display: flex;
+  flex: 0 1 260px;
+  height: 44px;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+  padding: 0 12px;
+}
+
+.memo-search-box svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.memo-search-box input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.memo-grid {
+  display: grid;
+  margin-top: 20px;
+  align-items: stretch;
+  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.memo-card {
+  display: flex;
+  min-width: 0;
+  min-height: 196px;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  padding: 17px 18px 13px;
+  transition: border-color 170ms ease, box-shadow 170ms ease, translate 170ms ease;
+  cursor: pointer;
+}
+
+.memo-card:hover {
+  border-color: #c5d0ff;
+  box-shadow: var(--shadow-md);
+  translate: 0 -2px;
+}
+
+.memo-card.is-pinned {
+  border-color: rgba(83, 109, 254, 0.32);
+  background: linear-gradient(180deg, rgba(83, 109, 254, 0.05), transparent 55%), var(--surface);
+}
+
+.memo-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.memo-card-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.memo-card.is-pinned .memo-card-title::before {
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--accent);
+  content: "●";
+  font-size: 9px;
+  vertical-align: middle;
+}
+
+.memo-pin-btn {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.memo-pin-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.memo-pin-btn.is-pinned {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.memo-card-body {
+  display: -webkit-box;
+  flex: 1;
+  margin: 10px 0 12px;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+.memo-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.memo-card-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.memo-modal-card {
+  width: min(680px, calc(100vw - 48px));
+}
+
+.plain-field-input {
+  width: 100%;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  outline: 0;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0 13px;
+}
+
+.plain-field-input:focus,
+.memo-content-textarea:focus {
+  border-color: var(--accent);
+}
+
+.memo-content-textarea {
+  width: 100%;
+  min-height: 220px;
+  max-height: 52vh;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  outline: 0;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 12px 14px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.memo-form-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.memo-pin-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.memo-pin-toggle input {
+  accent-color: var(--accent);
+}
+
+.memo-save-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.memo-empty-icon {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 16px;
+  place-items: center;
+  border-radius: 18px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.memo-empty-icon svg {
+  width: 26px;
+  height: 26px;
+}
+
+@media (max-width: 1120px) {
+  .memo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Config entries view */
+
+.config-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 22px;
+  align-items: center;
+  gap: 12px;
+}
+
+.config-quick-form {
+  display: flex;
+  flex: 1 1 480px;
+  height: 44px;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  padding: 0 6px 0 13px;
+}
+
+.config-quick-form:focus-within {
+  border-color: var(--accent);
+}
+
+.config-quick-form input {
+  min-width: 0;
+  height: 42px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+#config-quick-key {
+  width: 165px;
+  flex: 0 1 165px;
+}
+
+#config-quick-value {
+  flex: 1;
+}
+
+.config-equals {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.config-search-box {
+  flex: 0 1 250px;
+}
+
+.config-list {
+  display: grid;
+  margin-top: 20px;
+  gap: 12px;
+}
+
+.config-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  padding: 14px 16px;
+  transition: border-color 170ms ease, box-shadow 170ms ease;
+  cursor: pointer;
+}
+
+.config-row:hover {
+  border-color: #c5d0ff;
+  box-shadow: var(--shadow-md);
+}
+
+.config-row.is-pinned {
+  border-color: rgba(83, 109, 254, 0.3);
+}
+
+.config-row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.config-key-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.config-key-name {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.config-pin-badge {
+  flex-shrink: 0;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 1px 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.config-value-box {
+  display: inline-flex;
+  max-width: 100%;
+  margin-top: 7px;
+  align-items: center;
+  gap: 8px;
+}
+
+.config-value-text {
+  color: var(--ink-soft);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.config-note-text {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.config-row-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.config-copy-btn {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+  padding: 0 11px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.config-copy-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.config-value-textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  outline: 0;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 11px 13px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.config-value-textarea:focus {
+  border-color: var(--accent);
 }
 
 /* Settings dialog */

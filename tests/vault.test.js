@@ -428,3 +428,71 @@ test("stores encrypted todos with priorities, due dates, completion and ordering
     (error) => error.code === "INVALID_INPUT",
   );
 });
+
+test("stores encrypted memos with pinning, search and persistence", async (t) => {
+  const store = await tempVault(t);
+  await store.create(MASTER);
+  const secretContent = "会议纪要：下周三前完成发布，暗号 memo-secret-7788";
+  await store.createMemo({ title: "发布计划", content: secretContent, pinned: true });
+  await store.createMemo({ title: "", content: "无标题备忘草稿" });
+
+  const raw = await fs.readFile(store.filePath, "utf8");
+  assert.equal(raw.includes(secretContent), false);
+  assert.equal(raw.includes("发布计划"), false);
+
+  store.lock();
+  const reopened = new VaultStore(store.filePath);
+  await reopened.unlock(MASTER);
+  assert.equal(reopened.listMemos().length, 2);
+  assert.equal(reopened.listMemos()[0].pinned, true);
+  assert.equal(reopened.listMemos("memo-secret-7788").length, 1);
+  assert.equal(reopened.listMemos("不存在的词").length, 0);
+
+  const createdId = reopened.listMemos()[1].id;
+  const updated = await reopened.updateMemo(createdId, { content: "更新后的正文", pinned: true });
+  assert.equal(updated[0].content, "更新后的正文");
+  assert.equal(updated[0].pinned, true);
+
+  const afterDelete = await reopened.deleteMemo(createdId);
+  assert.equal(afterDelete.length, 1);
+  await assert.rejects(
+    () => reopened.createMemo({ title: "", content: "   " }),
+    (error) => error.code === "INVALID_INPUT",
+  );
+  reopened.lock();
+  assert.throws(() => reopened.listMemos(), (error) => error.code === "LOCKED");
+});
+
+test("stores encrypted config entries and supports lookup and update", async (t) => {
+  const store = await tempVault(t);
+  await store.create(MASTER);
+  await store.createConfig({
+    key: "前端源",
+    value: "https://registry.npmmirror.com",
+    note: "npm 国内镜像源",
+  });
+  await store.createConfig({ key: "CDN 域名", value: "https://cdn.example.com" });
+
+  const raw = await fs.readFile(store.filePath, "utf8");
+  assert.equal(raw.includes("registry.npmmirror.com"), false);
+  assert.equal(raw.includes("前端源"), false);
+
+  store.lock();
+  const reopened = new VaultStore(store.filePath);
+  await reopened.unlock(MASTER);
+  assert.equal(reopened.listConfigs().length, 2);
+  assert.equal(reopened.listConfigs("前端源")[0].value, "https://registry.npmmirror.com");
+  assert.equal(reopened.listConfigs("npmmirror").length, 1);
+
+  const target = reopened.listConfigs("前端源")[0];
+  const updated = await reopened.updateConfig(target.id, { pinned: true });
+  assert.equal(updated[0].id, target.id);
+  assert.equal(updated[0].pinned, true);
+
+  await assert.rejects(
+    () => reopened.createConfig({ key: "", value: "x" }),
+    (error) => error.code === "INVALID_INPUT",
+  );
+  const remaining = await reopened.deleteConfig(target.id);
+  assert.equal(remaining.length, 1);
+});

@@ -70,6 +70,18 @@ contextBridge.exposeInMainWorld("acount", {
     clearCompleted: () => invoke("todos:clear-completed"),
     reorder: (orderedIds) => invoke("todos:reorder", orderedIds),
   },
+  memos: {
+    list: (query) => invoke("memos:list", query),
+    create: (input) => invoke("memos:create", input),
+    update: (id, input) => invoke("memos:update", id, input),
+    remove: (id) => invoke("memos:delete", id),
+  },
+  configs: {
+    list: (query) => invoke("configs:list", query),
+    create: (input) => invoke("configs:create", input),
+    update: (id, input) => invoke("configs:update", id, input),
+    remove: (id) => invoke("configs:delete", id),
+  },
   websites: {
     list: () => invoke("websites:list"),
     create: (input) => invoke("websites:create", input),

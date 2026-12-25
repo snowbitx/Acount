@@ -655,6 +655,46 @@ function registerIpcHandlers() {
     return store.reorderTodos(orderedIds);
   });
 
+  registerHandler("memos:list", async (query) => {
+    resetAutoLock();
+    return store.listMemos(query);
+  });
+
+  registerHandler("memos:create", async (input) => {
+    resetAutoLock();
+    return store.createMemo(input);
+  });
+
+  registerHandler("memos:update", async (id, input) => {
+    resetAutoLock();
+    return store.updateMemo(id, input);
+  });
+
+  registerHandler("memos:delete", async (id) => {
+    resetAutoLock();
+    return store.deleteMemo(id);
+  });
+
+  registerHandler("configs:list", async (query) => {
+    resetAutoLock();
+    return store.listConfigs(query);
+  });
+
+  registerHandler("configs:create", async (input) => {
+    resetAutoLock();
+    return store.createConfig(input);
+  });
+
+  registerHandler("configs:update", async (id, input) => {
+    resetAutoLock();
+    return store.updateConfig(id, input);
+  });
+
+  registerHandler("configs:delete", async (id) => {
+    resetAutoLock();
+    return store.deleteConfig(id);
+  });
+
   registerHandler("websites:list", async () => {
     resetAutoLock();
     return store.listWebsites();

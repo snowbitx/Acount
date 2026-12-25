@@ -24,6 +24,10 @@ const MAX_ENVIRONMENTS = 20;
 const MAX_WEBSITES = 500;
 const MAX_GROUPS = 200;
 const MAX_TODOS = 5000;
+const MAX_MEMOS = 2000;
+const MAX_MEMO_CONTENT = 20000;
+const MAX_CONFIGS = 2000;
+const MAX_CONFIG_VALUE = 10000;
 const TODO_PRIORITIES = new Set(["high", "medium", "low"]);
 const AAD = Buffer.from("acount:vault-format:v1", "utf8");
 
@@ -242,6 +246,63 @@ function normalizeStoredTodo(todo) {
   };
 }
 
+function normalizeMemoInput(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new VaultError("INVALID_INPUT", "备忘录格式不正确。");
+  }
+  return {
+    title: validateText(input.title, "备忘录标题", 120),
+    content: validateText(input.content, "备忘录内容", MAX_MEMO_CONTENT, { trim: false }),
+    pinned: input.pinned === true,
+  };
+}
+
+function normalizeStoredMemo(memo) {
+  if (!memo || typeof memo !== "object") {
+    throw new VaultError("INVALID_VAULT", "保险库中的备忘录已损坏。");
+  }
+  if (typeof memo.id !== "string" || memo.id.length < 8 || memo.id.length > 80) {
+    throw new VaultError("INVALID_VAULT", "保险库中的备忘录 ID 无效。");
+  }
+  const normalized = normalizeMemoInput(memo);
+  if (!normalized.title && !normalized.content.trim()) {
+    throw new VaultError("INVALID_VAULT", "备忘录内容不能为空。");
+  }
+  return {
+    id: memo.id,
+    ...normalized,
+    createdAt: typeof memo.createdAt === "string" ? memo.createdAt : new Date(0).toISOString(),
+    updatedAt: typeof memo.updatedAt === "string" ? memo.updatedAt : new Date(0).toISOString(),
+  };
+}
+
+function normalizeConfigInput(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new VaultError("INVALID_INPUT", "配置项格式不正确。");
+  }
+  return {
+    key: validateText(input.key, "配置名称", 120, { required: true }),
+    value: validateText(input.value, "配置值", MAX_CONFIG_VALUE, { required: true, trim: false }).trim(),
+    note: validateText(input.note, "配置说明", 500),
+    pinned: input.pinned === true,
+  };
+}
+
+function normalizeStoredConfig(config) {
+  if (!config || typeof config !== "object") {
+    throw new VaultError("INVALID_VAULT", "保险库中的配置项已损坏。");
+  }
+  if (typeof config.id !== "string" || config.id.length < 8 || config.id.length > 80) {
+    throw new VaultError("INVALID_VAULT", "保险库中的配置项 ID 无效。");
+  }
+  return {
+    id: config.id,
+    ...normalizeConfigInput(config),
+    createdAt: typeof config.createdAt === "string" ? config.createdAt : new Date(0).toISOString(),
+    updatedAt: typeof config.updatedAt === "string" ? config.updatedAt : new Date(0).toISOString(),
+  };
+}
+
 function normalizeStoredWebsite(website) {
   if (!website || typeof website !== "object") {
     throw new VaultError("INVALID_VAULT", "保险库中的网站信息已损坏。");
@@ -343,6 +404,36 @@ function validateVault(vault) {
     seenTodos.add(normalized.id);
     return normalized;
   });
+  if (vault.memos !== undefined && !Array.isArray(vault.memos)) {
+    throw new VaultError("INVALID_VAULT", "保险库中的备忘录已损坏。");
+  }
+  if (Array.isArray(vault.memos) && vault.memos.length > MAX_MEMOS) {
+    throw new VaultError("INVALID_VAULT", "备忘录数量超过上限。");
+  }
+  const seenMemos = new Set();
+  const memos = (vault.memos || []).map((memo) => {
+    const normalized = normalizeStoredMemo(memo);
+    if (seenMemos.has(normalized.id)) {
+      throw new VaultError("INVALID_VAULT", "保险库中存在重复备忘录。");
+    }
+    seenMemos.add(normalized.id);
+    return normalized;
+  });
+  if (vault.configs !== undefined && !Array.isArray(vault.configs)) {
+    throw new VaultError("INVALID_VAULT", "保险库中的配置项已损坏。");
+  }
+  if (Array.isArray(vault.configs) && vault.configs.length > MAX_CONFIGS) {
+    throw new VaultError("INVALID_VAULT", "配置项数量超过上限。");
+  }
+  const seenConfigs = new Set();
+  const configs = (vault.configs || []).map((config) => {
+    const normalized = normalizeStoredConfig(config);
+    if (seenConfigs.has(normalized.id)) {
+      throw new VaultError("INVALID_VAULT", "保险库中存在重复配置项。");
+    }
+    seenConfigs.add(normalized.id);
+    return normalized;
+  });
   return {
     version: FORMAT_VERSION,
     accounts,
@@ -350,6 +441,8 @@ function validateVault(vault) {
     websites,
     groups,
     todos,
+    memos,
+    configs,
   };
 }
 
@@ -593,6 +686,8 @@ class VaultStore {
       websites: [],
       groups: [],
       todos: [],
+      memos: [],
+      configs: [],
     };
     const envelope = encryptVault(vault, key, salt);
     try {
@@ -1108,6 +1203,141 @@ class VaultStore {
     });
     await this.persist({ todos: nextTodos });
     return this.listTodos();
+  }
+
+  listMemos(query = "") {
+    this.requireUnlocked();
+    const needle = typeof query === "string" ? query.trim().toLocaleLowerCase() : "";
+    const sorted = [...(this.vault.memos || [])].sort((first, second) => {
+      if (first.pinned !== second.pinned) {
+        return first.pinned ? -1 : 1;
+      }
+      return second.updatedAt.localeCompare(first.updatedAt);
+    });
+    const filtered = needle
+      ? sorted.filter(
+          (memo) =>
+            memo.title.toLocaleLowerCase().includes(needle) ||
+            memo.content.toLocaleLowerCase().includes(needle),
+        )
+      : sorted;
+    return filtered.map((memo) => ({ ...memo }));
+  }
+
+  async createMemo(input) {
+    this.requireUnlocked();
+    const memos = this.vault.memos || [];
+    if (memos.length >= MAX_MEMOS) {
+      throw new VaultError("TOO_MANY_MEMOS", "备忘录数量已达到上限。");
+    }
+    const normalized = normalizeMemoInput(input);
+    if (!normalized.title && !normalized.content.trim()) {
+      throw new VaultError("INVALID_INPUT", "请填写备忘录内容。");
+    }
+    const now = new Date().toISOString();
+    const memo = {
+      id: crypto.randomUUID(),
+      ...normalized,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.persist({ memos: [memo, ...memos] });
+    return this.listMemos();
+  }
+
+  async updateMemo(id, input) {
+    this.requireUnlocked();
+    const memos = [...(this.vault.memos || [])];
+    const index = memos.findIndex((item) => item.id === id);
+    if (index === -1) {
+      throw new VaultError("MEMO_NOT_FOUND", "没有找到这条备忘录。");
+    }
+    const existing = memos[index];
+    const normalized = normalizeMemoInput({ ...existing, ...input });
+    if (!normalized.title && !normalized.content.trim()) {
+      throw new VaultError("INVALID_INPUT", "备忘录内容不能为空。");
+    }
+    memos[index] = {
+      ...existing,
+      ...normalized,
+      updatedAt: new Date().toISOString(),
+    };
+    await this.persist({ memos });
+    return this.listMemos();
+  }
+
+  async deleteMemo(id) {
+    this.requireUnlocked();
+    const memos = (this.vault.memos || []).filter((item) => item.id !== id);
+    if (memos.length === (this.vault.memos || []).length) {
+      throw new VaultError("MEMO_NOT_FOUND", "没有找到这条备忘录。");
+    }
+    await this.persist({ memos });
+    return this.listMemos();
+  }
+
+  listConfigs(query = "") {
+    this.requireUnlocked();
+    const needle = typeof query === "string" ? query.trim().toLocaleLowerCase() : "";
+    const sorted = [...(this.vault.configs || [])].sort((first, second) => {
+      if (first.pinned !== second.pinned) {
+        return first.pinned ? -1 : 1;
+      }
+      return second.updatedAt.localeCompare(first.updatedAt);
+    });
+    const filtered = needle
+      ? sorted.filter(
+          (config) =>
+            config.key.toLocaleLowerCase().includes(needle) ||
+            config.value.toLocaleLowerCase().includes(needle) ||
+            (config.note || "").toLocaleLowerCase().includes(needle),
+        )
+      : sorted;
+    return filtered.map((config) => ({ ...config }));
+  }
+
+  async createConfig(input) {
+    this.requireUnlocked();
+    const configs = this.vault.configs || [];
+    if (configs.length >= MAX_CONFIGS) {
+      throw new VaultError("TOO_MANY_CONFIGS", "配置项数量已达到上限。");
+    }
+    const now = new Date().toISOString();
+    const config = {
+      id: crypto.randomUUID(),
+      ...normalizeConfigInput(input),
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.persist({ configs: [config, ...configs] });
+    return this.listConfigs();
+  }
+
+  async updateConfig(id, input) {
+    this.requireUnlocked();
+    const configs = [...(this.vault.configs || [])];
+    const index = configs.findIndex((item) => item.id === id);
+    if (index === -1) {
+      throw new VaultError("CONFIG_NOT_FOUND", "没有找到这条配置项。");
+    }
+    const existing = configs[index];
+    configs[index] = {
+      ...existing,
+      ...normalizeConfigInput({ ...existing, ...input }),
+      updatedAt: new Date().toISOString(),
+    };
+    await this.persist({ configs });
+    return this.listConfigs();
+  }
+
+  async deleteConfig(id) {
+    this.requireUnlocked();
+    const configs = (this.vault.configs || []).filter((item) => item.id !== id);
+    if (configs.length === (this.vault.configs || []).length) {
+      throw new VaultError("CONFIG_NOT_FOUND", "没有找到这条配置项。");
+    }
+    await this.persist({ configs });
+    return this.listConfigs();
   }
 
   async changePassword(currentPassword, newPassword) {

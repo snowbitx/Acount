@@ -18,10 +18,16 @@ const state = {
   selectedGroup: null,
   todos: [],
   todoFilter: "active",
+  memos: [],
+  memoQuery: "",
+  configs: [],
+  configQuery: "",
   query: "",
   editingId: null,
   editingWebsiteId: null,
   editingTodoId: null,
+  editingMemoId: null,
+  editingConfigId: null,
   detailAccountId: null,
   editingGroupOriginal: null,
   environmentDrafts: [],
@@ -64,10 +70,16 @@ const elements = {
   accountsView: $("#accounts-view"),
   websitesView: $("#websites-view"),
   todosView: $("#todos-view"),
+  memosView: $("#memos-view"),
+  configsView: $("#configs-view"),
   sidebarGroups: $("#sidebar-groups"),
   navAccounts: $("#nav-accounts"),
   navWebsites: $("#nav-websites"),
   navTodos: $("#nav-todos"),
+  navMemos: $("#nav-memos"),
+  memoCount: $("#memo-count"),
+  navConfigs: $("#nav-configs"),
+  configCount: $("#config-count"),
   todoCount: $("#todo-count"),
   groupNavList: $("#group-nav-list"),
   navUngrouped: $("#nav-ungrouped"),
@@ -114,6 +126,44 @@ const elements = {
   todoError: $("#todo-error"),
   saveTodoBtn: $("#save-todo-btn"),
   todoDeleteBtn: $("#todo-delete-btn"),
+  addMemoBtn: $("#add-memo-btn"),
+  memoQuickForm: $("#memo-quick-form"),
+  memoQuickInput: $("#memo-quick-input"),
+  memoSearchInput: $("#memo-search-input"),
+  memoGrid: $("#memo-grid"),
+  memosEmpty: $("#memos-empty"),
+  memoEmptyTitle: $("#memo-empty-title"),
+  memoEmptyCopy: $("#memo-empty-copy"),
+  memosSubtitle: $("#memos-subtitle"),
+  memoDialog: $("#memo-dialog"),
+  memoForm: $("#memo-form"),
+  memoDialogTitle: $("#memo-dialog-title"),
+  memoTitleInput: $("#memo-title-input"),
+  memoContentInput: $("#memo-content-input"),
+  memoPinnedInput: $("#memo-pinned-input"),
+  memoError: $("#memo-error"),
+  saveMemoBtn: $("#save-memo-btn"),
+  memoDeleteBtn: $("#memo-delete-btn"),
+  addConfigBtn: $("#add-config-btn"),
+  configQuickForm: $("#config-quick-form"),
+  configQuickKey: $("#config-quick-key"),
+  configQuickValue: $("#config-quick-value"),
+  configSearchInput: $("#config-search-input"),
+  configList: $("#config-list"),
+  configsEmpty: $("#configs-empty"),
+  configEmptyTitle: $("#config-empty-title"),
+  configEmptyCopy: $("#config-empty-copy"),
+  configsSubtitle: $("#configs-subtitle"),
+  configDialog: $("#config-dialog"),
+  configForm: $("#config-form"),
+  configDialogTitle: $("#config-dialog-title"),
+  configKeyInput: $("#config-key-input"),
+  configValueInput: $("#config-value-input"),
+  configNoteInput: $("#config-note-input"),
+  configPinnedInput: $("#config-pinned-input"),
+  configError: $("#config-error"),
+  saveConfigBtn: $("#save-config-btn"),
+  configDeleteBtn: $("#config-delete-btn"),
   addAccountBtn: $("#add-account-btn"),
   lockBtn: $("#lock-btn"),
   changePasswordBtn: $("#change-password-btn"),
@@ -493,6 +543,24 @@ function resetTodoForm() {
   elements.todoDeleteBtn.classList.add("hidden");
 }
 
+function resetMemoForm() {
+  elements.memoForm.reset();
+  clearError(elements.memoError);
+  state.editingMemoId = null;
+  elements.memoDialogTitle.textContent = "新建备忘录";
+  elements.memoPinnedInput.checked = false;
+  elements.memoDeleteBtn.classList.add("hidden");
+}
+
+function resetConfigForm() {
+  elements.configForm.reset();
+  clearError(elements.configError);
+  state.editingConfigId = null;
+  elements.configDialogTitle.textContent = "新建配置项";
+  elements.configPinnedInput.checked = false;
+  elements.configDeleteBtn.classList.add("hidden");
+}
+
 function createEnvironmentDraft(environment = {}) {
   const clientId =
     typeof crypto.randomUUID === "function"
@@ -617,11 +685,17 @@ function clearSensitiveUi() {
   state.selectedGroup = null;
   state.todos = [];
   state.todoFilter = "active";
+  state.memos = [];
+  state.memoQuery = "";
+  state.configs = [];
+  state.configQuery = "";
   state.detailAccountId = null;
   state.query = "";
   state.editingId = null;
   state.editingWebsiteId = null;
   state.editingTodoId = null;
+  state.editingMemoId = null;
+  state.editingConfigId = null;
   accountOrderRevision += 1;
   accountOrderSavePending = false;
   todoOrderRevision += 1;
@@ -630,11 +704,21 @@ function clearSensitiveUi() {
   elements.accountsGrid.replaceChildren();
   elements.websitesGrid.replaceChildren();
   elements.todoList.replaceChildren();
+  elements.memoGrid.replaceChildren();
+  elements.configList.replaceChildren();
   elements.websitesGrid.classList.add("hidden");
   elements.websitesEmpty.classList.add("hidden");
   elements.todosEmpty.classList.add("hidden");
+  elements.memosEmpty.classList.add("hidden");
+  elements.configsEmpty.classList.add("hidden");
   elements.websiteCount.textContent = "0";
   elements.todoCount.textContent = "0";
+  elements.memoCount.textContent = "0";
+  elements.configCount.textContent = "0";
+  elements.memoQuickInput.value = "";
+  elements.memoSearchInput.value = "";
+  elements.configQuickForm.reset();
+  elements.configSearchInput.value = "";
   elements.todoQuickForm.reset();
   elements.todoQuickPriority.value = "medium";
   elements.ungroupedCount.textContent = "0";
@@ -649,6 +733,8 @@ function clearSensitiveUi() {
   resetAccountForm();
   resetWebsiteForm();
   resetTodoForm();
+  resetMemoForm();
+  resetConfigForm();
   resetGroupForm();
   elements.passwordForm.reset();
   elements.importForm.reset();
@@ -672,18 +758,25 @@ function showScreen(name) {
 }
 
 function setActiveView(view) {
-  const target = view === "websites" || view === "todos" ? view : "accounts";
+  const target =
+    view === "websites" || view === "todos" || view === "memos" || view === "configs"
+      ? view
+      : "accounts";
   state.activeView = target;
   elements.accountsView.classList.toggle("hidden", target !== "accounts");
   elements.websitesView.classList.toggle("hidden", target !== "websites");
   elements.todosView.classList.toggle("hidden", target !== "todos");
-  elements.sidebarGroups.classList.toggle("hidden", target === "todos");
+  elements.memosView.classList.toggle("hidden", target !== "memos");
+  elements.configsView.classList.toggle("hidden", target !== "configs");
+  elements.sidebarGroups.classList.toggle("hidden", target !== "accounts");
   elements.navAccounts.classList.toggle(
     "active",
     target === "accounts" && state.selectedGroup === null,
   );
   elements.navWebsites.classList.toggle("active", target === "websites");
   elements.navTodos.classList.toggle("active", target === "todos");
+  elements.navMemos.classList.toggle("active", target === "memos");
+  elements.navConfigs.classList.toggle("active", target === "configs");
   if (elements.mainPanel) {
     elements.mainPanel.scrollTop = 0;
   }
@@ -693,8 +786,44 @@ function setActiveView(view) {
   } else if (target === "todos") {
     renderTodos();
     void loadTodos();
+  } else if (target === "memos") {
+    renderMemos();
+    void loadMemos();
+  } else if (target === "configs") {
+    renderConfigs();
+    void loadConfigs();
   } else {
     renderGroupNav();
+  }
+}
+
+async function loadMemos({ render = true } = {}) {
+  if (!window.acount.memos) {
+    return;
+  }
+  try {
+    state.memos = await window.acount.memos.list();
+    elements.memoCount.textContent = String(state.memos.length);
+    if (render) {
+      renderMemos();
+    }
+  } catch (error) {
+    showToast(error.message || "读取备忘录失败。");
+  }
+}
+
+async function loadConfigs({ render = true } = {}) {
+  if (!window.acount.configs) {
+    return;
+  }
+  try {
+    state.configs = await window.acount.configs.list();
+    elements.configCount.textContent = String(state.configs.length);
+    if (render) {
+      renderConfigs();
+    }
+  } catch (error) {
+    showToast(error.message || "读取配置项失败。");
   }
 }
 
@@ -760,11 +889,24 @@ function showVault(accounts) {
   state.selectedGroup = null;
   state.todos = [];
   state.todoFilter = "active";
+  state.memos = [];
+  state.memoQuery = "";
+  state.configs = [];
+  state.configQuery = "";
   state.detailAccountId = null;
   state.query = "";
   elements.websitesGrid.replaceChildren();
   elements.websiteCount.textContent = "0";
   elements.todoCount.textContent = "0";
+  elements.memoCount.textContent = "0";
+  elements.memoGrid.replaceChildren();
+  elements.configList.replaceChildren();
+  elements.configsEmpty.classList.add("hidden");
+  elements.configCount.textContent = "0";
+  elements.configQuickForm.reset();
+  elements.configSearchInput.value = "";
+  elements.memoQuickInput.value = "";
+  elements.memoSearchInput.value = "";
   elements.todoQuickForm.reset();
   elements.todoQuickPriority.value = "medium";
   elements.ungroupedCount.textContent = "0";
@@ -776,6 +918,8 @@ function showVault(accounts) {
   void loadGroups();
   void loadWebsites({ render: false });
   void loadTodos({ render: false });
+  void loadMemos({ render: false });
+  void loadConfigs({ render: false });
 }
 
 function toneFor(name) {
@@ -2115,6 +2259,430 @@ async function clearCompletedTodos() {
   }
 }
 
+function sortedMemos() {
+  return [...state.memos].sort((first, second) => {
+    if (first.pinned !== second.pinned) {
+      return first.pinned ? -1 : 1;
+    }
+    return String(second.updatedAt).localeCompare(String(first.updatedAt));
+  });
+}
+
+function memoTitleOf(memo) {
+  const explicit = (memo.title || "").trim();
+  if (explicit) {
+    return explicit;
+  }
+  const firstLine = (memo.content || "").split("\n").find((line) => line.trim()) || "";
+  const trimmed = firstLine.trim();
+  return Array.from(trimmed).slice(0, 26).join("") || "无标题备忘";
+}
+
+function visibleMemos() {
+  const needle = state.memoQuery.trim().toLocaleLowerCase();
+  return sortedMemos().filter(
+    (memo) =>
+      !needle ||
+      (memo.title || "").toLocaleLowerCase().includes(needle) ||
+      (memo.content || "").toLocaleLowerCase().includes(needle),
+  );
+}
+
+function buildMemoCard(memo) {
+  const card = createElement("article", `memo-card${memo.pinned ? " is-pinned" : ""}`);
+  card.dataset.id = memo.id;
+
+  const head = createElement("div", "memo-card-head");
+  head.append(createElement("h3", "memo-card-title", memoTitleOf(memo)));
+  const pinButton = createIconActionButton(
+    "pin",
+    memo.pinned ? "取消置顶" : "置顶备忘录",
+    () => void toggleMemoPin(memo),
+    `memo-pin-btn${memo.pinned ? " is-pinned" : ""}`,
+  );
+  pinButton.setAttribute("aria-pressed", String(Boolean(memo.pinned)));
+  head.append(pinButton);
+
+  const bodyText = (memo.content || "").trim();
+  const body = createElement("div", "memo-card-body", bodyText || "（空内容）");
+  body.title = bodyText;
+
+  const foot = createElement("div", "memo-card-foot");
+  foot.append(createElement("span", "", `更新于 ${formatShortDate(memo.updatedAt)}`));
+  const actions = createElement("div", "memo-card-actions");
+  actions.append(
+    createIconActionButton("copy", "复制内容", () => void copyMemoContent(memo)),
+    createIconActionButton("edit", "编辑备忘录", () => openMemoDialog(memo)),
+    createIconActionButton("trash", "删除备忘录", () => void deleteMemoById(memo.id), "icon-btn danger-icon"),
+  );
+  foot.append(actions);
+
+  card.append(head, body, foot);
+  card.addEventListener("click", (event) => {
+    if (event.target.closest("button")) {
+      return;
+    }
+    openMemoDialog(memo);
+  });
+  return card;
+}
+
+function renderMemos() {
+  const items = visibleMemos();
+  elements.memoCount.textContent = String(state.memos.length);
+  const pinnedCount = state.memos.filter((memo) => memo.pinned).length;
+  elements.memosSubtitle.textContent =
+    state.memos.length > 0
+      ? `共 ${state.memos.length} 条备忘${pinnedCount > 0 ? ` · 置顶 ${pinnedCount} 条` : ""}，内容加密保存在本机`
+      : "随手记下灵感、链接和工作片段，内容加密保存在本机";
+
+  elements.memoGrid.replaceChildren(...items.map(buildMemoCard));
+  elements.memoGrid.classList.toggle("hidden", items.length === 0);
+  elements.memosEmpty.classList.toggle("hidden", items.length !== 0);
+  const searching = Boolean(state.memoQuery.trim());
+  elements.memoEmptyTitle.textContent = searching
+    ? "没有找到匹配的备忘录"
+    : state.memos.length > 0
+      ? "没有匹配的备忘录"
+      : "还没有备忘录";
+  elements.memoEmptyCopy.textContent = searching
+    ? "换个关键词试试，或者新建一条备忘录。"
+    : "在上方输入内容回车即可快速记录，或点击右上角新建完整备忘录。";
+}
+
+async function copyMemoContent(memo) {
+  const text = (memo.content || "").trim() ? memo.content : memo.title;
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast("备忘录内容已复制");
+  } catch (error) {
+    showToast(error.message || "复制失败。");
+  }
+}
+
+async function createMemoFromQuickForm(event) {
+  event.preventDefault();
+  if (!window.acount.memos) {
+    return;
+  }
+  const content = elements.memoQuickInput.value.trim();
+  if (!content) {
+    elements.memoQuickInput.focus();
+    return;
+  }
+  try {
+    state.memos = await window.acount.memos.create({ title: "", content, pinned: false });
+    elements.memoQuickInput.value = "";
+    renderMemos();
+    showToast("已记下备忘录");
+    elements.memoQuickInput.focus();
+  } catch (error) {
+    showToast(error.message || "保存备忘录失败。");
+  }
+}
+
+async function toggleMemoPin(memo) {
+  try {
+    state.memos = await window.acount.memos.update(memo.id, {
+      title: memo.title || "",
+      content: memo.content || "",
+      pinned: !memo.pinned,
+    });
+    renderMemos();
+  } catch (error) {
+    showToast(error.message || "更新置顶状态失败。");
+  }
+}
+
+function openMemoDialog(memo = null) {
+  resetMemoForm();
+  if (memo) {
+    state.editingMemoId = memo.id;
+    elements.memoDialogTitle.textContent = "编辑备忘录";
+    elements.memoTitleInput.value = memo.title || "";
+    elements.memoContentInput.value = memo.content || "";
+    elements.memoPinnedInput.checked = Boolean(memo.pinned);
+    elements.memoDeleteBtn.classList.remove("hidden");
+  }
+  elements.memoDialog.showModal();
+  requestAnimationFrame(() => {
+    (memo ? elements.memoContentInput : elements.memoTitleInput).focus();
+  });
+}
+
+async function submitMemoForm(event) {
+  event.preventDefault();
+  clearError(elements.memoError);
+  const input = {
+    title: elements.memoTitleInput.value.trim(),
+    content: elements.memoContentInput.value,
+    pinned: elements.memoPinnedInput.checked,
+  };
+  if (!input.title && !input.content.trim()) {
+    showError(elements.memoError, "请填写备忘录内容。");
+    elements.memoContentInput.focus();
+    return;
+  }
+  setBusy(elements.saveMemoBtn, true, "正在保存…");
+  const wasEditing = Boolean(state.editingMemoId);
+  try {
+    state.memos = wasEditing
+      ? await window.acount.memos.update(state.editingMemoId, input)
+      : await window.acount.memos.create(input);
+    closeDialog(elements.memoDialog);
+    renderMemos();
+    showToast(wasEditing ? "备忘录已更新" : "备忘录已保存");
+  } catch (error) {
+    showError(elements.memoError, error.message || "保存失败，请重试。");
+  } finally {
+    setBusy(elements.saveMemoBtn, false);
+  }
+}
+
+async function deleteMemoById(id) {
+  const memo = state.memos.find((item) => item.id === id);
+  if (!memo) {
+    return;
+  }
+  const confirmed = await askConfirm({
+    title: "删除这条备忘录？",
+    message: `「${memoTitleOf(memo)}」将被删除，无法恢复。`,
+    actionLabel: "确认删除",
+  });
+  if (!confirmed) {
+    return;
+  }
+  try {
+    state.memos = await window.acount.memos.remove(memo.id);
+    closeDialog(elements.memoDialog);
+    renderMemos();
+    showToast("备忘录已删除");
+  } catch (error) {
+    showToast(error.message || "删除备忘录失败。");
+  }
+}
+
+function sortedConfigs() {
+  return [...state.configs].sort((first, second) => {
+    if (first.pinned !== second.pinned) {
+      return first.pinned ? -1 : 1;
+    }
+    return String(second.updatedAt).localeCompare(String(first.updatedAt));
+  });
+}
+
+function visibleConfigs() {
+  const needle = state.configQuery.trim().toLocaleLowerCase();
+  return sortedConfigs().filter(
+    (config) =>
+      !needle ||
+      (config.key || "").toLocaleLowerCase().includes(needle) ||
+      (config.value || "").toLocaleLowerCase().includes(needle) ||
+      (config.note || "").toLocaleLowerCase().includes(needle),
+  );
+}
+
+async function copyConfigText(text, label) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(label);
+  } catch (error) {
+    showToast(error.message || "复制失败。");
+  }
+}
+
+function buildConfigRow(config) {
+  const row = createElement("article", `config-row${config.pinned ? " is-pinned" : ""}`);
+  row.dataset.id = config.id;
+
+  const main = createElement("div", "config-row-main");
+  const keyLine = createElement("div", "config-key-line");
+  keyLine.append(createElement("h3", "config-key-name", config.key));
+  if (config.pinned) {
+    keyLine.append(createElement("span", "config-pin-badge", "置顶"));
+  }
+  const valueBox = createElement("div", "config-value-box");
+  valueBox.append(createElement("span", "config-value-text", config.value));
+  main.append(keyLine, valueBox);
+  if (config.note) {
+    main.append(createElement("p", "config-note-text", config.note));
+  }
+
+  const actions = createElement("div", "config-row-actions");
+  const copyValueBtn = createElement("button", "config-copy-btn");
+  copyValueBtn.type = "button";
+  copyValueBtn.title = "复制配置值";
+  copyValueBtn.append(icon("copy"), document.createTextNode("复制值"));
+  copyValueBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    void copyConfigText(config.value, `已复制「${config.key}」的配置值`);
+  });
+
+  const pinButton = createIconActionButton(
+    "pin",
+    config.pinned ? "取消置顶" : "置顶配置",
+    () => void toggleConfigPin(config),
+    `memo-pin-btn${config.pinned ? " is-pinned" : ""}`,
+  );
+  pinButton.setAttribute("aria-pressed", String(Boolean(config.pinned)));
+  const editButton = createIconActionButton("edit", "编辑配置项", () => openConfigDialog(config));
+  const deleteButton = createIconActionButton(
+    "trash",
+    "删除配置项",
+    () => void deleteConfigById(config.id),
+    "icon-btn danger-icon",
+  );
+  actions.append(copyValueBtn, pinButton, editButton, deleteButton);
+
+  row.append(main, actions);
+  row.addEventListener("click", (event) => {
+    if (event.target.closest("button")) {
+      return;
+    }
+    openConfigDialog(config);
+  });
+  row.addEventListener("dblclick", (event) => {
+    if (!event.target.closest("button")) {
+      void copyConfigText(config.value, `已复制「${config.key}」的配置值`);
+    }
+  });
+  return row;
+}
+
+function renderConfigs() {
+  const items = visibleConfigs();
+  elements.configCount.textContent = String(state.configs.length);
+  elements.configsSubtitle.textContent =
+    state.configs.length > 0
+      ? `共 ${state.configs.length} 条配置，单击卡片编辑、双击卡片快速复制值`
+      : "记住前端源、镜像地址、环境参数等非账号键值配置";
+
+  elements.configList.replaceChildren(...items.map(buildConfigRow));
+  elements.configList.classList.toggle("hidden", items.length === 0);
+  elements.configsEmpty.classList.toggle("hidden", items.length !== 0);
+  const searching = Boolean(state.configQuery.trim());
+  elements.configEmptyTitle.textContent = searching ? "没有找到匹配的配置项" : "还没有配置项";
+  elements.configEmptyCopy.textContent = searching
+    ? "换个关键词试试，或新建一条配置项。"
+    : "例如把「前端源」设为 https://registry.npmmirror.com，一键复制随时取用。";
+}
+
+async function createConfigFromQuickForm(event) {
+  event.preventDefault();
+  if (!window.acount.configs) {
+    return;
+  }
+  const key = elements.configQuickKey.value.trim();
+  const value = elements.configQuickValue.value.trim();
+  if (!key) {
+    elements.configQuickKey.focus();
+    return;
+  }
+  if (!value) {
+    elements.configQuickValue.focus();
+    return;
+  }
+  try {
+    state.configs = await window.acount.configs.create({ key, value, note: "", pinned: false });
+    elements.configQuickKey.value = "";
+    elements.configQuickValue.value = "";
+    renderConfigs();
+    showToast(`已添加配置「${key}」`);
+    elements.configQuickKey.focus();
+  } catch (error) {
+    showToast(error.message || "添加配置项失败。");
+  }
+}
+
+async function toggleConfigPin(config) {
+  try {
+    state.configs = await window.acount.configs.update(config.id, {
+      key: config.key,
+      value: config.value,
+      note: config.note || "",
+      pinned: !config.pinned,
+    });
+    renderConfigs();
+  } catch (error) {
+    showToast(error.message || "更新置顶状态失败。");
+  }
+}
+
+function openConfigDialog(config = null) {
+  resetConfigForm();
+  if (config) {
+    state.editingConfigId = config.id;
+    elements.configDialogTitle.textContent = "编辑配置项";
+    elements.configKeyInput.value = config.key || "";
+    elements.configValueInput.value = config.value || "";
+    elements.configNoteInput.value = config.note || "";
+    elements.configPinnedInput.checked = Boolean(config.pinned);
+    elements.configDeleteBtn.classList.remove("hidden");
+  }
+  elements.configDialog.showModal();
+  requestAnimationFrame(() => {
+    (config ? elements.configValueInput : elements.configKeyInput).focus();
+  });
+}
+
+async function submitConfigForm(event) {
+  event.preventDefault();
+  clearError(elements.configError);
+  const input = {
+    key: elements.configKeyInput.value.trim(),
+    value: elements.configValueInput.value.trim(),
+    note: elements.configNoteInput.value.trim(),
+    pinned: elements.configPinnedInput.checked,
+  };
+  if (!input.key) {
+    showError(elements.configError, "请填写配置名称。");
+    elements.configKeyInput.focus();
+    return;
+  }
+  if (!input.value) {
+    showError(elements.configError, "请填写配置值。");
+    elements.configValueInput.focus();
+    return;
+  }
+  setBusy(elements.saveConfigBtn, true, "正在保存…");
+  const wasEditing = Boolean(state.editingConfigId);
+  try {
+    state.configs = wasEditing
+      ? await window.acount.configs.update(state.editingConfigId, input)
+      : await window.acount.configs.create(input);
+    closeDialog(elements.configDialog);
+    renderConfigs();
+    showToast(wasEditing ? "配置项已更新" : "配置项已保存");
+  } catch (error) {
+    showError(elements.configError, error.message || "保存失败，请重试。");
+  } finally {
+    setBusy(elements.saveConfigBtn, false);
+  }
+}
+
+async function deleteConfigById(id) {
+  const config = state.configs.find((item) => item.id === id);
+  if (!config) {
+    return;
+  }
+  const confirmed = await askConfirm({
+    title: "删除这条配置项？",
+    message: `「${config.key} = ${config.value}」将被删除，无法恢复。`,
+    actionLabel: "确认删除",
+  });
+  if (!confirmed) {
+    return;
+  }
+  try {
+    state.configs = await window.acount.configs.remove(config.id);
+    closeDialog(elements.configDialog);
+    renderConfigs();
+    showToast("配置项已删除");
+  } catch (error) {
+    showToast(error.message || "删除配置项失败。");
+  }
+}
+
 let groupMenuOptions = [];
 let groupMenuActiveIndex = -1;
 let groupMenuSuppressFocus = false;
@@ -2531,6 +3099,45 @@ function bindEvents() {
     setActiveView("todos");
   });
 
+  elements.navMemos.addEventListener("click", () => {
+    setActiveView("memos");
+  });
+  elements.navConfigs.addEventListener("click", () => {
+    setActiveView("configs");
+  });
+  elements.addConfigBtn.addEventListener("click", () => openConfigDialog());
+  elements.configQuickForm.addEventListener("submit", (event) => {
+    void createConfigFromQuickForm(event);
+  });
+  elements.configSearchInput.addEventListener("input", () => {
+    state.configQuery = elements.configSearchInput.value;
+    renderConfigs();
+  });
+  elements.configForm.addEventListener("submit", (event) => {
+    void submitConfigForm(event);
+  });
+  elements.configDeleteBtn.addEventListener("click", () => {
+    if (state.editingConfigId) {
+      void deleteConfigById(state.editingConfigId);
+    }
+  });
+  elements.addMemoBtn.addEventListener("click", () => openMemoDialog());
+  elements.memoQuickForm.addEventListener("submit", (event) => {
+    void createMemoFromQuickForm(event);
+  });
+  elements.memoSearchInput.addEventListener("input", () => {
+    state.memoQuery = elements.memoSearchInput.value;
+    renderMemos();
+  });
+  elements.memoForm.addEventListener("submit", (event) => {
+    void submitMemoForm(event);
+  });
+  elements.memoDeleteBtn.addEventListener("click", () => {
+    if (state.editingMemoId) {
+      void deleteMemoById(state.editingMemoId);
+    }
+  });
+
   elements.addTodoBtn.addEventListener("click", () => openTodoDialog());
   elements.todoQuickForm.addEventListener("submit", (event) => {
     void createTodoFromQuickForm(event);
@@ -2896,6 +3503,12 @@ function bindEvents() {
       event.preventDefault();
       setGroupFilter(null);
       elements.searchInput.focus();
+    } else if (key === "s" && elements.memoDialog.open) {
+      event.preventDefault();
+      void submitMemoForm(new Event("submit"));
+    } else if (key === "s" && elements.configDialog.open) {
+      event.preventDefault();
+      void submitConfigForm(new Event("submit"));
     }
   });
 
