@@ -1,6 +1,35 @@
-# Coffer（原 Acount）
+# Coffer · 本地加密个人信息匣（原 Acount）
 
-一个简单、本地加密的个人信息匣（账号密码、网站、待办、备忘录、配置项），支持 macOS 与 Windows。
+> 把账号密码、常用网站、工作待办、碎片备忘和键值配置，全部装进一个加密的本机信息匣。无需注册、无需联网，只记一个主密码。
+
+[![Release](https://img.shields.io/github/v/release/snowbitx/Acount?color=536dfe&label=Download)](https://github.com/snowbitx/Acount/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-11192d)](https://github.com/snowbitx/Acount/releases/latest)
+[![Stars](https://img.shields.io/github/stars/snowbitx/Acount?style=flat&color=536dfe)](https://github.com/snowbitx/Acount/stargazers)
+
+![Coffer 账号列表：分组筛选、明文查看与一键复制](docs/screenshots/01-accounts.png)
+
+## 下载安装
+
+- 前往 [GitHub Releases](https://github.com/snowbitx/Acount/releases/latest) 下载最新版本：
+  - macOS：下载 `*-mac-universal.dmg`（同时支持 Apple Silicon 和 Intel）
+  - Windows：下载 `*-win-x64-setup.exe`
+- 首次打开若提示「来自未认证开发者」，macOS 可在「系统设置 → 隐私与安全性」中允许打开，Windows 点击 SmartScreen 的「仍要运行」。
+
+## 界面预览
+
+*截图均为虚构演示数据。*
+
+| 账号详情一键复制 | 工作待办清单 |
+| --- | --- |
+| ![账号详情](docs/screenshots/02-detail.png) | ![待办事项](docs/screenshots/03-todos.png) |
+
+| 备忘录（灵感与多行笔记） | 配置项（如「前端源」一键复制） |
+| --- | --- |
+| ![备忘录](docs/screenshots/04-memos.png) | ![配置项](docs/screenshots/05-configs.png) |
+
+| 深色模式 |
+| --- |
+| ![深色模式](docs/screenshots/06-dark.png) |
 
 > 为兼容已有保险库与 Touch ID 钥匙串数据，内部数据目录、应用标识与安装路径仍沿用 `Acount`。
 
