@@ -53,6 +53,22 @@ contextBridge.exposeInMainWorld("acount", {
     remove: (id) => invoke("accounts:delete", id),
     reorder: (orderedIds) => invoke("accounts:reorder", orderedIds),
     copyField: (id, environmentId, field) => invoke("accounts:copy", id, environmentId, field),
+    openWebsite: (id, environmentId) => invoke("environments:open", id, environmentId),
+  },
+  groups: {
+    list: () => invoke("groups:list"),
+    create: (name) => invoke("groups:create", name),
+    rename: (name, nextName) => invoke("groups:rename", name, nextName),
+    remove: (name) => invoke("groups:delete", name),
+  },
+  todos: {
+    list: () => invoke("todos:list"),
+    create: (input) => invoke("todos:create", input),
+    update: (id, input) => invoke("todos:update", id, input),
+    toggle: (id) => invoke("todos:toggle", id),
+    remove: (id) => invoke("todos:delete", id),
+    clearCompleted: () => invoke("todos:clear-completed"),
+    reorder: (orderedIds) => invoke("todos:reorder", orderedIds),
   },
   websites: {
     list: () => invoke("websites:list"),
@@ -60,5 +76,6 @@ contextBridge.exposeInMainWorld("acount", {
     update: (id, input) => invoke("websites:update", id, input),
     remove: (id) => invoke("websites:delete", id),
     open: (id) => invoke("websites:open", id),
+    copy: (id) => invoke("websites:copy", id),
   },
 });

@@ -22,6 +22,9 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_ACCOUNTS = 10000;
 const MAX_ENVIRONMENTS = 20;
 const MAX_WEBSITES = 500;
+const MAX_GROUPS = 200;
+const MAX_TODOS = 5000;
+const TODO_PRIORITIES = new Set(["high", "medium", "low"]);
 const AAD = Buffer.from("acount:vault-format:v1", "utf8");
 
 class VaultError extends Error {
@@ -76,7 +79,7 @@ function normalizeEnvironmentInput(environment) {
   }
   return {
     id,
-    label: validateText(environment.label, "环境名称", 80, { required: true }),
+    label: validateText(environment.label, "环境名称", 80),
     username: validateText(environment.username, "用户名", 300),
     password: validateText(environment.password, "密码", 4096, { trim: false }),
     website: validateText(environment.website, "网站", 600),
@@ -87,11 +90,12 @@ function normalizeAccountInput(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new VaultError("INVALID_INPUT", "账号信息格式不正确。");
   }
+  const rawGroup = typeof input.group === "string" ? input.group : "";
   const rawEnvironments = Array.isArray(input.environments)
     ? input.environments
     : [
         {
-          label: "默认环境",
+          label: typeof input.label === "string" ? input.label : "默认环境",
           username: input.username,
           password: input.password,
           website: input.website,
@@ -105,8 +109,11 @@ function normalizeAccountInput(input) {
   const ids = new Set();
   for (const environment of environments) {
     const labelKey = environment.label.toLocaleLowerCase();
-    if (labels.has(labelKey)) {
-      throw new VaultError("INVALID_INPUT", "同一账号下的环境名称不能重复。");
+    if (labelKey) {
+      if (labels.has(labelKey)) {
+        throw new VaultError("INVALID_INPUT", "同一账号下的环境名称不能重复。");
+      }
+      labels.add(labelKey);
     }
     if (ids.has(environment.id)) {
       throw new VaultError("INVALID_INPUT", "环境 ID 不能重复。");
@@ -116,9 +123,14 @@ function normalizeAccountInput(input) {
   }
   return {
     name: validateText(input.name, "账号名称", 120, { required: true }),
+    group: validateText(rawGroup, "分组名称", 60),
     environments,
     notes: validateText(input.notes, "备注", 6000),
   };
+}
+
+function normalizeGroupName(value) {
+  return validateText(value, "分组名称", 60, { required: true });
 }
 
 function normalizeStoredAccount(account) {
@@ -133,7 +145,7 @@ function normalizeStoredAccount(account) {
     source.environments = [
       {
         id: `${account.id}:default`,
-        label: "默认环境",
+        label: typeof source.label === "string" ? source.label : "默认环境",
         username: source.username,
         password: source.password,
         website: source.website,
@@ -174,6 +186,59 @@ function normalizeWebsiteInput(input) {
     title: validateText(input.title, "网站标题", 120, { required: true }),
     url: normalizeWebsiteUrl(input.url),
     purpose: validateText(input.purpose, "网站用途", 2000),
+  };
+}
+
+function normalizeTodoDueDate(value) {
+  const raw = validateText(value, "截止日期", 10);
+  if (!raw) {
+    return "";
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    throw new VaultError("INVALID_INPUT", "截止日期格式不正确。");
+  }
+  const date = new Date(`${raw}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== raw) {
+    throw new VaultError("INVALID_INPUT", "截止日期不是有效日期。");
+  }
+  return raw;
+}
+
+function normalizeTodoInput(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new VaultError("INVALID_INPUT", "待办事项格式不正确。");
+  }
+  const priority =
+    input.priority === undefined || input.priority === null || input.priority === ""
+      ? "medium"
+      : String(input.priority);
+  if (!TODO_PRIORITIES.has(priority)) {
+    throw new VaultError("INVALID_INPUT", "优先级只支持 high、medium 或 low。");
+  }
+  return {
+    title: validateText(input.title, "待办标题", 200, { required: true }),
+    notes: validateText(input.notes, "待办备注", 4000),
+    priority,
+    dueDate: normalizeTodoDueDate(input.dueDate),
+  };
+}
+
+function normalizeStoredTodo(todo) {
+  if (!todo || typeof todo !== "object") {
+    throw new VaultError("INVALID_VAULT", "保险库中的待办事项已损坏。");
+  }
+  if (typeof todo.id !== "string" || todo.id.length < 8 || todo.id.length > 80) {
+    throw new VaultError("INVALID_VAULT", "保险库中的待办 ID 无效。");
+  }
+  const normalized = normalizeTodoInput(todo);
+  return {
+    id: todo.id,
+    ...normalized,
+    completed: todo.completed === true,
+    completedAt:
+      todo.completed && typeof todo.completedAt === "string" ? todo.completedAt : "",
+    createdAt: typeof todo.createdAt === "string" ? todo.createdAt : new Date(0).toISOString(),
+    updatedAt: typeof todo.updatedAt === "string" ? todo.updatedAt : new Date(0).toISOString(),
   };
 }
 
@@ -240,11 +305,51 @@ function validateVault(vault) {
     seenWebsites.add(normalized.id);
     return normalized;
   });
+  if (vault.groups !== undefined && !Array.isArray(vault.groups)) {
+    throw new VaultError("INVALID_VAULT", "保险库中的分组信息已损坏。");
+  }
+  if (Array.isArray(vault.groups) && vault.groups.length > MAX_GROUPS) {
+    throw new VaultError("INVALID_VAULT", "分组数量超过上限。");
+  }
+  const seenGroups = new Set();
+  const groups = [];
+  for (const rawGroup of vault.groups || []) {
+    const group = normalizeGroupName(rawGroup);
+    const key = group.toLocaleLowerCase();
+    if (!seenGroups.has(key)) {
+      seenGroups.add(key);
+      groups.push(group);
+    }
+  }
+  for (const account of accounts) {
+    if (account.group && !seenGroups.has(account.group.toLocaleLowerCase())) {
+      seenGroups.add(account.group.toLocaleLowerCase());
+      groups.push(account.group);
+    }
+  }
+  groups.sort((first, second) => first.localeCompare(second, "zh-CN"));
+  if (vault.todos !== undefined && !Array.isArray(vault.todos)) {
+    throw new VaultError("INVALID_VAULT", "保险库中的待办事项已损坏。");
+  }
+  if (Array.isArray(vault.todos) && vault.todos.length > MAX_TODOS) {
+    throw new VaultError("INVALID_VAULT", "待办事项数量超过上限。");
+  }
+  const seenTodos = new Set();
+  const todos = (vault.todos || []).map((todo) => {
+    const normalized = normalizeStoredTodo(todo);
+    if (seenTodos.has(normalized.id)) {
+      throw new VaultError("INVALID_VAULT", "保险库中存在重复待办事项。");
+    }
+    seenTodos.add(normalized.id);
+    return normalized;
+  });
   return {
     version: FORMAT_VERSION,
     accounts,
     accountOrder,
     websites,
+    groups,
+    todos,
   };
 }
 
@@ -486,6 +591,8 @@ class VaultStore {
       accounts: [],
       accountOrder: [],
       websites: [],
+      groups: [],
+      todos: [],
     };
     const envelope = encryptVault(vault, key, salt);
     try {
@@ -547,6 +654,7 @@ class VaultStore {
       return [
         account.name,
         account.notes,
+        account.group,
         ...account.environments.flatMap((environment) => [
           environment.label,
           environment.username,
@@ -565,6 +673,7 @@ class VaultStore {
     return accounts.map((account) => ({
       id: account.id,
       name: account.name,
+      group: account.group || "",
       username: account.environments[0]?.username || "",
       website: account.environments[0]?.website || "",
       notes: account.notes,
@@ -595,9 +704,14 @@ class VaultStore {
 
   async persist(nextVault) {
     this.requireUnlocked();
-    const envelope = encryptVault(nextVault, this.key, this.salt);
+    const merged = {
+      ...this.vault,
+      ...nextVault,
+      version: FORMAT_VERSION,
+    };
+    const envelope = encryptVault(merged, this.key, this.salt);
     await atomicWrite(this.filePath, JSON.stringify(envelope, null, 2));
-    this.vault = nextVault;
+    this.vault = merged;
   }
 
   async createAccount(input) {
@@ -617,6 +731,7 @@ class VaultStore {
       accounts: [...this.vault.accounts, account],
       accountOrder: [account.id, ...this.vault.accountOrder],
       websites: this.vault.websites,
+      groups: this.collectGroups([...this.vault.groups, account.group]),
     };
     await this.persist(nextVault);
     return this.listAccounts();
@@ -642,6 +757,7 @@ class VaultStore {
       accounts,
       accountOrder: this.vault.accountOrder,
       websites: this.vault.websites,
+      groups: this.collectGroups([], accounts),
     });
     return this.listAccounts();
   }
@@ -657,13 +773,18 @@ class VaultStore {
       accounts,
       accountOrder: this.vault.accountOrder.filter((accountId) => accountId !== id),
       websites: this.vault.websites,
+      groups: this.vault.groups,
     });
     return this.listAccounts();
   }
 
   async reorderAccounts(orderedIds) {
     this.requireUnlocked();
-    if (!Array.isArray(orderedIds) || orderedIds.length !== this.vault.accounts.length) {
+    if (
+      !Array.isArray(orderedIds) ||
+      orderedIds.length === 0 ||
+      orderedIds.length > this.vault.accounts.length
+    ) {
       throw new VaultError("INVALID_INPUT", "账号排序数据不完整。");
     }
     const knownIds = new Set(this.vault.accounts.map((account) => account.id));
@@ -674,13 +795,124 @@ class VaultStore {
       }
       seenIds.add(id);
     }
+    const positions = [];
+    this.vault.accountOrder.forEach((id, index) => {
+      if (seenIds.has(id)) {
+        positions.push(index);
+      }
+    });
+    const nextOrder = [...this.vault.accountOrder];
+    positions.forEach((position, index) => {
+      nextOrder[position] = orderedIds[index];
+    });
     await this.persist({
       version: FORMAT_VERSION,
       accounts: this.vault.accounts,
-      accountOrder: [...orderedIds],
+      accountOrder: nextOrder,
       websites: this.vault.websites,
+      groups: this.vault.groups,
     });
     return this.listAccounts();
+  }
+
+  collectGroups(extraGroups = [], accounts = this.vault.accounts, baseGroups = this.vault.groups) {
+    const seen = new Set();
+    const result = [];
+    const accountGroups = accounts.map((account) => account.group).filter(Boolean);
+    for (const raw of [...(baseGroups || []), ...accountGroups, ...extraGroups]) {
+      if (typeof raw !== "string" || !raw.trim()) {
+        continue;
+      }
+      const name = normalizeGroupName(raw);
+      const key = name.toLocaleLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(name);
+      }
+    }
+    return result.sort((first, second) => first.localeCompare(second, "zh-CN"));
+  }
+
+  listGroups() {
+    this.requireUnlocked();
+    const names = this.collectGroups();
+    return names.map((name) => ({
+      name,
+      count: this.vault.accounts.filter(
+        (account) => (account.group || "").toLocaleLowerCase() === name.toLocaleLowerCase(),
+      ).length,
+    }));
+  }
+
+  async createGroup(input) {
+    this.requireUnlocked();
+    const name = normalizeGroupName(input);
+    if (
+      this.collectGroups().some((item) => item.toLocaleLowerCase() === name.toLocaleLowerCase())
+    ) {
+      throw new VaultError("INVALID_INPUT", "这个分组已经存在。");
+    }
+    const groups = this.collectGroups([...this.vault.groups, name]);
+    await this.persist({
+      version: FORMAT_VERSION,
+      accounts: this.vault.accounts,
+      accountOrder: this.vault.accountOrder,
+      websites: this.vault.websites,
+      groups,
+    });
+    return this.listGroups();
+  }
+
+  async renameGroup(input, nextInput) {
+    this.requireUnlocked();
+    const name = normalizeGroupName(input);
+    const nextName = normalizeGroupName(nextInput);
+    if (
+      name.toLocaleLowerCase() !== nextName.toLocaleLowerCase() &&
+      this.collectGroups().some((item) => item.toLocaleLowerCase() === nextName.toLocaleLowerCase())
+    ) {
+      throw new VaultError("INVALID_INPUT", "这个分组已经存在。");
+    }
+    const accounts = this.vault.accounts.map((account) =>
+      (account.group || "").toLocaleLowerCase() === name.toLocaleLowerCase()
+        ? { ...account, group: nextName }
+        : account,
+    );
+    const groups = this.collectGroups([
+      ...this.vault.groups.filter((item) => item.toLocaleLowerCase() !== name.toLocaleLowerCase()),
+      nextName,
+    ], accounts, []);
+    await this.persist({
+      version: FORMAT_VERSION,
+      accounts,
+      accountOrder: this.vault.accountOrder,
+      websites: this.vault.websites,
+      groups,
+    });
+    return { accounts: this.listAccounts(), groups: this.listGroups() };
+  }
+
+  async deleteGroup(input) {
+    this.requireUnlocked();
+    const name = normalizeGroupName(input);
+    const accounts = this.vault.accounts.map((account) =>
+      (account.group || "").toLocaleLowerCase() === name.toLocaleLowerCase()
+        ? { ...account, group: "" }
+        : account,
+    );
+    const groups = this.collectGroups(
+      this.vault.groups.filter((item) => item.toLocaleLowerCase() !== name.toLocaleLowerCase()),
+      accounts,
+      [],
+    ).filter((item) => item.toLocaleLowerCase() !== name.toLocaleLowerCase());
+    await this.persist({
+      version: FORMAT_VERSION,
+      accounts,
+      accountOrder: this.vault.accountOrder,
+      websites: this.vault.websites,
+      groups,
+    });
+    return { accounts: this.listAccounts(), groups: this.listGroups() };
   }
 
   listWebsites() {
@@ -714,6 +946,7 @@ class VaultStore {
       accounts: this.vault.accounts,
       accountOrder: this.vault.accountOrder,
       websites: [website, ...this.vault.websites],
+      groups: this.vault.groups,
     });
     return this.listWebsites();
   }
@@ -737,6 +970,7 @@ class VaultStore {
       accounts: this.vault.accounts,
       accountOrder: this.vault.accountOrder,
       websites,
+      groups: this.vault.groups,
     });
     return this.listWebsites();
   }
@@ -752,8 +986,128 @@ class VaultStore {
       accounts: this.vault.accounts,
       accountOrder: this.vault.accountOrder,
       websites,
+      groups: this.vault.groups,
     });
     return this.listWebsites();
+  }
+
+  listTodos() {
+    this.requireUnlocked();
+    return (this.vault.todos || []).map((todo) => ({ ...todo }));
+  }
+
+  getTodo(id) {
+    this.requireUnlocked();
+    const todo = (this.vault.todos || []).find((item) => item.id === id);
+    if (!todo) {
+      throw new VaultError("TODO_NOT_FOUND", "没有找到这个待办事项。");
+    }
+    return { ...todo };
+  }
+
+  async createTodo(input) {
+    this.requireUnlocked();
+    const todos = this.vault.todos || [];
+    if (todos.length >= MAX_TODOS) {
+      throw new VaultError("TOO_MANY_TODOS", "待办事项数量已达到上限。");
+    }
+    const now = new Date().toISOString();
+    const todo = {
+      id: crypto.randomUUID(),
+      ...normalizeTodoInput(input),
+      completed: false,
+      completedAt: "",
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.persist({ todos: [todo, ...todos] });
+    return this.listTodos();
+  }
+
+  async updateTodo(id, input) {
+    this.requireUnlocked();
+    const todos = [...(this.vault.todos || [])];
+    const index = todos.findIndex((item) => item.id === id);
+    if (index === -1) {
+      throw new VaultError("TODO_NOT_FOUND", "没有找到这个待办事项。");
+    }
+    const existing = todos[index];
+    todos[index] = {
+      ...existing,
+      ...normalizeTodoInput(input),
+      updatedAt: new Date().toISOString(),
+    };
+    await this.persist({ todos });
+    return this.listTodos();
+  }
+
+  async toggleTodo(id) {
+    this.requireUnlocked();
+    const todos = [...(this.vault.todos || [])];
+    const index = todos.findIndex((item) => item.id === id);
+    if (index === -1) {
+      throw new VaultError("TODO_NOT_FOUND", "没有找到这个待办事项。");
+    }
+    const existing = todos[index];
+    const completed = !existing.completed;
+    const now = new Date().toISOString();
+    todos[index] = {
+      ...existing,
+      completed,
+      completedAt: completed ? now : "",
+      updatedAt: now,
+    };
+    await this.persist({ todos });
+    return this.listTodos();
+  }
+
+  async deleteTodo(id) {
+    this.requireUnlocked();
+    const todos = (this.vault.todos || []).filter((item) => item.id !== id);
+    if (todos.length === (this.vault.todos || []).length) {
+      throw new VaultError("TODO_NOT_FOUND", "没有找到这个待办事项。");
+    }
+    await this.persist({ todos });
+    return this.listTodos();
+  }
+
+  async clearCompletedTodos() {
+    this.requireUnlocked();
+    const todos = (this.vault.todos || []).filter((item) => !item.completed);
+    await this.persist({ todos });
+    return this.listTodos();
+  }
+
+  async reorderTodos(orderedIds) {
+    this.requireUnlocked();
+    const todos = this.vault.todos || [];
+    if (
+      !Array.isArray(orderedIds) ||
+      orderedIds.length === 0 ||
+      orderedIds.length > todos.length
+    ) {
+      throw new VaultError("INVALID_INPUT", "待办排序数据不完整。");
+    }
+    const byId = new Map(todos.map((todo) => [todo.id, todo]));
+    const seen = new Set();
+    for (const id of orderedIds) {
+      if (typeof id !== "string" || !byId.has(id) || seen.has(id)) {
+        throw new VaultError("INVALID_INPUT", "待办排序数据无效。");
+      }
+      seen.add(id);
+    }
+    const positions = [];
+    todos.forEach((todo, index) => {
+      if (seen.has(todo.id)) {
+        positions.push(index);
+      }
+    });
+    const nextTodos = [...todos];
+    positions.forEach((position, index) => {
+      nextTodos[position] = byId.get(orderedIds[index]);
+    });
+    await this.persist({ todos: nextTodos });
+    return this.listTodos();
   }
 
   async changePassword(currentPassword, newPassword) {

@@ -108,6 +108,36 @@
         <path d="M6.3 12.2c.5-3.1 2.8-5.5 5.7-5.5"></path>
         <path d="M4.8 15.7c.5-1.1.8-2.3.8-3.5C5.6 8.7 8.5 5.8 12 5.8"></path>
       </symbol>
+      <symbol id="icon-folder" viewBox="0 0 24 24">
+        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"></path>
+      </symbol>
+      <symbol id="icon-inbox" viewBox="0 0 24 24">
+        <path d="M4 13l2.5-7h11L20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5Z"></path>
+        <path d="M4 13h4.5l1.5 2h4l1.5-2H20"></path>
+      </symbol>
+      <symbol id="icon-todo" viewBox="0 0 24 24">
+        <rect x="3.5" y="4" width="17" height="17" rx="3.5"></rect>
+        <path d="m8 12.5 2.6 2.6L16 9.7"></path>
+      </symbol>
+      <symbol id="icon-check" viewBox="0 0 24 24">
+        <path d="m5 12.5 4.5 4.5L19 7.5"></path>
+      </symbol>
+      <symbol id="icon-calendar" viewBox="0 0 24 24">
+        <rect x="3.5" y="5" width="17" height="16" rx="3"></rect>
+        <path d="M3.5 10h17M8 3v4M16 3v4"></path>
+      </symbol>
+      <symbol id="icon-flag" viewBox="0 0 24 24">
+        <path d="M5 21V4"></path>
+        <path d="M5 4h13l-2.5 4L18 12H5"></path>
+      </symbol>
+      <symbol id="icon-grip" viewBox="0 0 24 24">
+        <circle cx="9" cy="6" r="1"></circle>
+        <circle cx="15" cy="6" r="1"></circle>
+        <circle cx="9" cy="12" r="1"></circle>
+        <circle cx="15" cy="12" r="1"></circle>
+        <circle cx="9" cy="18" r="1"></circle>
+        <circle cx="15" cy="18" r="1"></circle>
+      </symbol>
     </svg>
 
     <div id="app">
@@ -281,14 +311,6 @@
             </div>
             <p class="brand-subtitle">本地加密账号簿</p>
 
-            <label class="search-box" id="account-search-box">
-              <svg><use href="#icon-search"></use></svg>
-              <input id="search-input" type="search" placeholder="搜索账号、用户名或网站…" autocomplete="off" />
-              <button id="clear-search" class="search-clear hidden" type="button" aria-label="清除搜索">
-                <svg><use href="#icon-close"></use></svg>
-              </button>
-            </label>
-
             <nav class="side-nav" aria-label="保险库导航">
               <button class="nav-item active" id="nav-accounts" type="button">
                 <span><svg><use href="#icon-shield"></use></svg>全部账号</span>
@@ -298,7 +320,27 @@
                 <span><svg><use href="#icon-globe"></use></svg>网站列表</span>
                 <span class="count-pill" id="website-count">0</span>
               </button>
+              <button class="nav-item" id="nav-todos" type="button">
+                <span><svg><use href="#icon-todo"></use></svg>待办事项</span>
+                <span class="count-pill" id="todo-count">0</span>
+              </button>
             </nav>
+
+            <section class="sidebar-groups" id="sidebar-groups" aria-label="账号分组">
+              <div class="sidebar-section-head">
+                <span>分组</span>
+                <button class="group-add-btn" id="add-group-btn" type="button" title="新建分组" aria-label="新建分组">
+                  <svg><use href="#icon-plus"></use></svg>
+                </button>
+              </div>
+              <div class="group-nav-scroll">
+                <div id="group-nav-list" class="group-nav-list"></div>
+              </div>
+              <button class="nav-item group-nav-item ungrouped-nav" id="nav-ungrouped" type="button" data-ungrouped="true">
+                <span><svg><use href="#icon-inbox"></use></svg><span class="group-nav-name">未分组</span></span>
+                <span class="count-pill" id="ungrouped-count">0</span>
+              </button>
+            </section>
           </div>
 
           <div class="sidebar-middle">
@@ -309,33 +351,16 @@
                 <p>账号内容已加密，不会上传到任何服务器。</p>
               </div>
             </div>
-            <button class="side-action sidebar-setting" id="toggle-require-password-btn" type="button" role="switch" aria-checked="true">
-              <svg><use href="#icon-lock"></use></svg>
-              <span>每次打开需验证</span>
-              <span class="toggle-switch" aria-hidden="true"><i></i></span>
-            </button>
           </div>
 
           <div class="sidebar-bottom">
-            <button class="side-action hidden" id="toggle-touch-id-btn" type="button">
-              <svg><use href="#icon-fingerprint"></use></svg>
-              <span id="touch-id-label">启用 Touch ID 解锁</span>
-            </button>
             <button class="side-action theme-toggle" data-theme-toggle type="button" aria-label="切换主题">
               <svg><use href="#icon-moon"></use></svg>
               <span data-theme-label>切换主题</span>
             </button>
-            <button class="side-action" id="change-password-btn" type="button">
-              <svg><use href="#icon-key"></use></svg>
-              <span>修改主密码</span>
-            </button>
-            <button class="side-action" id="export-backup-btn" type="button">
-              <svg><use href="#icon-download"></use></svg>
-              <span>导出加密备份</span>
-            </button>
-            <button class="side-action" id="import-backup-btn" type="button">
-              <svg><use href="#icon-upload"></use></svg>
-              <span>恢复加密备份</span>
+            <button class="side-action" id="open-settings-btn" type="button">
+              <svg><use href="#icon-shield"></use></svg>
+              <span>设置与备份</span>
             </button>
             <button class="side-action side-lock" id="lock-btn" type="button">
               <svg><use href="#icon-lock"></use></svg>
@@ -353,11 +378,28 @@
                 <h1 id="list-title">我的账号</h1>
                 <p id="list-subtitle">所有账号信息都经过本地加密</p>
               </div>
-              <button class="btn btn-primary" id="add-account-btn" type="button">
-                <svg><use href="#icon-plus"></use></svg>
-                添加账号
-              </button>
+              <div class="topbar-actions">
+                <button class="btn btn-secondary hidden" id="clear-group-filter-btn" type="button">
+                  <svg><use href="#icon-close"></use></svg>
+                  清除分组筛选
+                </button>
+                <button class="btn btn-primary" id="add-account-btn" type="button">
+                  <svg><use href="#icon-plus"></use></svg>
+                  添加账号
+                </button>
+              </div>
             </header>
+
+            <div class="accounts-toolbar">
+              <label class="search-box main-search-box" id="account-search-box">
+                <svg><use href="#icon-search"></use></svg>
+                <input id="search-input" type="search" placeholder="搜索账号名称、分组、用户名或网站…" autocomplete="off" />
+                <kbd class="search-shortcut">⌘K</kbd>
+                <button id="clear-search" class="search-clear hidden" type="button" aria-label="清除搜索">
+                  <svg><use href="#icon-close"></use></svg>
+                </button>
+              </label>
+            </div>
 
             <section id="accounts-grid" class="accounts-grid" aria-live="polite"></section>
 
@@ -409,6 +451,63 @@
               </button>
             </section>
           </div>
+
+          <div id="todos-view" class="view-panel hidden">
+            <header class="topbar">
+              <div>
+                <span class="eyebrow eyebrow-dark">WORK CHECKLIST</span>
+                <h1 id="todos-title">待办事项</h1>
+                <p id="todos-subtitle">记录每天要做的工作，逐项打勾完成</p>
+              </div>
+              <div class="topbar-actions">
+                <button class="btn btn-secondary" id="clear-completed-btn" type="button">
+                  清理已完成
+                </button>
+                <button class="btn btn-primary" id="add-todo-btn" type="button">
+                  <svg><use href="#icon-plus"></use></svg>
+                  新建待办
+                </button>
+              </div>
+            </header>
+
+            <section class="todo-quick-add" aria-label="快速添加待办">
+              <form id="todo-quick-form" class="todo-quick-form">
+                <svg class="todo-quick-icon"><use href="#icon-plus"></use></svg>
+                <input
+                  id="todo-quick-title"
+                  type="text"
+                  maxlength="200"
+                  placeholder="快速添加一条待办，回车直接保存…"
+                  autocomplete="off"
+                  aria-label="快速添加待办标题"
+                />
+                <select id="todo-quick-priority" aria-label="快速添加优先级" title="优先级">
+                  <option value="high">高优先级</option>
+                  <option value="medium" selected>中优先级</option>
+                  <option value="low">低优先级</option>
+                </select>
+                <input id="todo-quick-due" type="date" aria-label="截止日期" title="截止日期" />
+                <button class="btn btn-primary btn-compact" type="submit">添加</button>
+              </form>
+              <div class="todo-stats-row">
+                <div class="todo-filter-tabs" role="tablist" aria-label="待办状态筛选">
+                  <button class="todo-filter-tab active" data-todo-filter="active" type="button" role="tab" aria-selected="true">进行中</button>
+                  <button class="todo-filter-tab" data-todo-filter="today" type="button" role="tab" aria-selected="false">今天</button>
+                  <button class="todo-filter-tab" data-todo-filter="all" type="button" role="tab" aria-selected="false">全部</button>
+                  <button class="todo-filter-tab" data-todo-filter="completed" type="button" role="tab" aria-selected="false">已完成</button>
+                </div>
+                <span id="todo-summary" class="todo-summary">共 0 项进行中</span>
+              </div>
+            </section>
+
+            <section id="todo-list" class="todo-list" aria-live="polite"></section>
+
+            <section id="todos-empty" class="todo-empty hidden">
+              <div class="todo-empty-icon"><svg><use href="#icon-todo"></use></svg></div>
+              <h2 id="todo-empty-title">今天的工作都安排好了</h2>
+              <p id="todo-empty-copy">在上方输入一条工作待办，回车即可加入清单。</p>
+            </section>
+          </div>
         </main>
       </section>
     </div>
@@ -435,15 +534,31 @@
               </div>
             </label>
 
+            <label class="field field-span">
+              <span>分组</span>
+              <div class="input-wrap">
+                <svg><use href="#icon-folder"></use></svg>
+                <input
+                  id="account-group"
+                  type="text"
+                  maxlength="60"
+                  list="group-options"
+                  placeholder="选择或输入分组（可选），如：工作、个人、银行"
+                  autocomplete="off"
+                />
+              </div>
+              <datalist id="group-options"></datalist>
+            </label>
+
             <div class="field field-span environment-section">
               <div class="environment-head">
                 <div>
-                  <span class="environment-title">环境与登录凭据 <em>*</em></span>
-                  <small>同一平台有多套账号时，可分别添加开发、测试、生产等环境</small>
+                  <span class="environment-title">登录凭据 <em>*</em></span>
+                  <small>环境名称、用户名、网站均可选填，只记密码也可以</small>
                 </div>
                 <button class="btn btn-secondary btn-compact" id="add-environment-btn" type="button">
                   <svg><use href="#icon-plus"></use></svg>
-                  添加环境
+                  添加凭据
                 </button>
               </div>
               <div id="environment-list" class="environment-list"></div>
@@ -470,6 +585,186 @@
           </button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="detail-dialog" class="modal">
+      <div class="modal-card detail-card">
+        <div class="modal-head">
+          <div>
+            <span class="card-kicker" id="detail-kicker">账号详情</span>
+            <h2 id="detail-title">账号</h2>
+          </div>
+          <button class="icon-btn modal-close" type="button" data-close-dialog aria-label="关闭">
+            <svg><use href="#icon-close"></use></svg>
+          </button>
+        </div>
+        <div class="modal-body detail-body" id="detail-body"></div>
+        <div class="modal-foot">
+          <button class="btn btn-danger-ghost" id="detail-delete-btn" type="button">
+            <svg><use href="#icon-trash"></use></svg>
+            删除
+          </button>
+          <span class="modal-foot-spacer"></span>
+          <button class="btn btn-secondary" id="detail-close-btn" type="button" data-close-dialog>关闭</button>
+          <button class="btn btn-primary" id="detail-edit-btn" type="button">
+            <svg><use href="#icon-edit"></use></svg>
+            编辑账号
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="group-dialog" class="modal">
+      <form id="group-form" class="modal-card modal-small" novalidate>
+        <div class="modal-head">
+          <div>
+            <span class="card-kicker">账号分组</span>
+            <h2 id="group-dialog-title">新建分组</h2>
+          </div>
+          <button class="icon-btn modal-close" type="button" data-close-dialog aria-label="关闭">
+            <svg><use href="#icon-close"></use></svg>
+          </button>
+        </div>
+        <label class="field">
+          <span>分组名称 <em>*</em></span>
+          <div class="input-wrap">
+            <svg><use href="#icon-folder"></use></svg>
+            <input id="group-name-input" type="text" maxlength="60" placeholder="例如：工作、个人、银行" autocomplete="off" required />
+          </div>
+        </label>
+        <p class="form-error hidden" id="group-error" role="alert"></p>
+        <div class="modal-foot">
+          <button class="btn btn-danger-ghost hidden" id="group-delete-btn" type="button">
+            <svg><use href="#icon-trash"></use></svg>
+            删除分组
+          </button>
+          <span class="modal-foot-spacer"></span>
+          <button class="btn btn-secondary" type="button" data-close-dialog>取消</button>
+          <button class="btn btn-primary" id="save-group-btn" type="submit">保存</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="todo-dialog" class="modal">
+      <form id="todo-form" class="modal-card modal-small" novalidate>
+        <div class="modal-head">
+          <div>
+            <span class="card-kicker" id="todo-kicker">工作清单</span>
+            <h2 id="todo-dialog-title">新建待办</h2>
+          </div>
+          <button class="icon-btn modal-close" type="button" data-close-dialog aria-label="关闭">
+            <svg><use href="#icon-close"></use></svg>
+          </button>
+        </div>
+
+        <label class="field">
+          <span>待办内容 <em>*</em></span>
+          <div class="input-wrap">
+            <svg><use href="#icon-todo"></use></svg>
+            <input id="todo-title-input" type="text" maxlength="200" placeholder="例如：完成需求评审会议纪要、给客户回邮件" autocomplete="off" required />
+          </div>
+        </label>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>优先级</span>
+            <div class="input-wrap">
+              <svg><use href="#icon-flag"></use></svg>
+              <select id="todo-priority-input" class="select-input" aria-label="优先级">
+                <option value="high">高优先级</option>
+                <option value="medium">中优先级</option>
+                <option value="low">低优先级</option>
+              </select>
+            </div>
+          </label>
+          <label class="field">
+            <span>截止日期</span>
+            <div class="input-wrap">
+              <svg><use href="#icon-calendar"></use></svg>
+              <input id="todo-due-input" type="date" aria-label="截止日期" />
+            </div>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>备注</span>
+          <textarea id="todo-notes-input" maxlength="4000" rows="4" placeholder="补充背景、链接或处理思路（可选）"></textarea>
+        </label>
+
+        <p class="form-error hidden" id="todo-error" role="alert"></p>
+        <div class="modal-foot">
+          <button class="btn btn-danger-ghost hidden" id="todo-delete-btn" type="button">
+            <svg><use href="#icon-trash"></use></svg>
+            删除
+          </button>
+          <span class="modal-foot-spacer"></span>
+          <button class="btn btn-secondary" type="button" data-close-dialog>取消</button>
+          <button class="btn btn-primary" id="save-todo-btn" type="submit">保存待办</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="settings-dialog" class="modal">
+      <div class="modal-card modal-small settings-card">
+        <div class="modal-head">
+          <div>
+            <span class="card-kicker">安全与数据</span>
+            <h2>设置与备份</h2>
+          </div>
+          <button class="icon-btn modal-close" type="button" data-close-dialog aria-label="关闭">
+            <svg><use href="#icon-close"></use></svg>
+          </button>
+        </div>
+
+        <div class="settings-section">
+          <h3 class="settings-section-title">安全解锁</h3>
+          <div class="settings-row">
+            <div class="settings-row-info">
+              <strong>每次打开需验证</strong>
+              <p>关闭后使用系统钥匙串免密启动，并停用闲置自动锁定</p>
+            </div>
+            <button class="switch-only" id="toggle-require-password-btn" type="button" role="switch" aria-checked="true" aria-label="每次打开需验证">
+              <span class="toggle-switch" aria-hidden="true"><i></i></span>
+            </button>
+          </div>
+          <div class="settings-row" id="settings-touch-id-row">
+            <div class="settings-row-info">
+              <strong>Touch ID 指纹解锁</strong>
+              <p>使用指纹快速解锁本地保险库</p>
+            </div>
+            <button class="btn btn-secondary btn-compact" id="toggle-touch-id-btn" type="button">
+              <span id="touch-id-label">启用 Touch ID 解锁</span>
+            </button>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-info">
+              <strong>主密码</strong>
+              <p>修改用于加密整个保险库的主密码</p>
+            </div>
+            <button class="btn btn-secondary btn-compact" id="change-password-btn" type="button">修改主密码</button>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3 class="settings-section-title">加密备份</h3>
+          <p class="settings-hint">导出包含账号、网站、分组和待办的加密文件，可在另一台设备恢复。</p>
+          <div class="settings-backup-actions">
+            <button class="btn btn-secondary" id="export-backup-btn" type="button">
+              <svg><use href="#icon-download"></use></svg>
+              导出加密备份
+            </button>
+            <button class="btn btn-secondary" id="import-backup-btn" type="button">
+              <svg><use href="#icon-upload"></use></svg>
+              恢复加密备份
+            </button>
+          </div>
+        </div>
+
+        <div class="modal-foot">
+          <span class="modal-foot-spacer"></span>
+          <button class="btn btn-primary" type="button" data-close-dialog>完成</button>
+        </div>
+      </div>
     </dialog>
 
     <dialog id="password-dialog" class="modal">
@@ -650,6 +945,7 @@
       <span id="toast-message"></span>
     </div>
 
+    <script src="../../node_modules/sortablejs/Sortable.min.js"></script>
     <script src="./app.js"></script>
   </body>
 </html>

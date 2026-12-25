@@ -576,20 +576,83 @@ function registerIpcHandlers() {
 
   registerHandler("accounts:copy", async (id, environmentId, field) => {
     resetAutoLock();
-    if (field !== "username" && field !== "password") {
+    const labels = { username: "用户名", password: "密码", website: "网站", notes: "备注" };
+    if (!Object.hasOwn(labels, field)) {
       throw new VaultError("INVALID_INPUT", "无法复制该字段。");
     }
     const account = store.getAccount(id);
+    if (field === "notes") {
+      if (!account.notes) {
+        throw new VaultError("EMPTY_FIELD", "这个账号还没有填写备注。");
+      }
+      copySensitiveText(account.notes);
+      return { copied: true, clearAfterSeconds: CLIPBOARD_CLEAR_MS / 1000 };
+    }
     const environment = account.environments.find((item) => item.id === environmentId);
     if (!environment) {
       throw new VaultError("ENVIRONMENT_NOT_FOUND", "没有找到这个环境。");
     }
     const value = environment[field];
     if (!value) {
-      throw new VaultError("EMPTY_FIELD", field === "password" ? "这个账号还没有填写密码。" : "这个账号还没有填写用户名。");
+      throw new VaultError("EMPTY_FIELD", `这个账号还没有填写${labels[field]}。`);
     }
     copySensitiveText(value);
     return { copied: true, clearAfterSeconds: CLIPBOARD_CLEAR_MS / 1000 };
+  });
+
+  registerHandler("groups:list", async () => {
+    resetAutoLock();
+    return store.listGroups();
+  });
+
+  registerHandler("groups:create", async (name) => {
+    resetAutoLock();
+    return store.createGroup(name);
+  });
+
+  registerHandler("groups:rename", async (name, nextName) => {
+    resetAutoLock();
+    return store.renameGroup(name, nextName);
+  });
+
+  registerHandler("groups:delete", async (name) => {
+    resetAutoLock();
+    return store.deleteGroup(name);
+  });
+
+  registerHandler("todos:list", async () => {
+    resetAutoLock();
+    return store.listTodos();
+  });
+
+  registerHandler("todos:create", async (input) => {
+    resetAutoLock();
+    return store.createTodo(input);
+  });
+
+  registerHandler("todos:update", async (id, input) => {
+    resetAutoLock();
+    return store.updateTodo(id, input);
+  });
+
+  registerHandler("todos:toggle", async (id) => {
+    resetAutoLock();
+    return store.toggleTodo(id);
+  });
+
+  registerHandler("todos:delete", async (id) => {
+    resetAutoLock();
+    return store.deleteTodo(id);
+  });
+
+  registerHandler("todos:clear-completed", async () => {
+    resetAutoLock();
+    return store.clearCompletedTodos();
+  });
+
+  registerHandler("todos:reorder", async (orderedIds) => {
+    resetAutoLock();
+    return store.reorderTodos(orderedIds);
   });
 
   registerHandler("websites:list", async () => {
@@ -617,6 +680,32 @@ function registerIpcHandlers() {
     const website = store.getWebsite(id);
     const parsed = new URL(website.url);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new VaultError("INVALID_INPUT", "网站链接只支持 http 或 https。");
+    }
+    await shell.openExternal(parsed.toString());
+    return true;
+  });
+
+  registerHandler("websites:copy", async (id) => {
+    resetAutoLock();
+    const website = store.getWebsite(id);
+    copySensitiveText(website.url);
+    return { copied: true, clearAfterSeconds: CLIPBOARD_CLEAR_MS / 1000 };
+  });
+
+  registerHandler("environments:open", async (id, environmentId) => {
+    resetAutoLock();
+    const account = store.getAccount(id);
+    const environment = account.environments.find((item) => item.id === environmentId);
+    if (!environment || !environment.website) {
+      throw new VaultError("EMPTY_FIELD", "这个环境还没有填写网站。");
+    }
+    let raw = environment.website.trim();
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
+      raw = `https://${raw}`;
+    }
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:" || !parsed.hostname) {
       throw new VaultError("INVALID_INPUT", "网站链接只支持 http 或 https。");
     }
     await shell.openExternal(parsed.toString());
@@ -723,9 +812,9 @@ function buildApplicationMenu() {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 760,
-    minWidth: 920,
+    width: 1360,
+    height: 800,
+    minWidth: 980,
     minHeight: 620,
     show: false,
     title: APP_NAME,

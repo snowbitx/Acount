@@ -14,19 +14,33 @@ const state = {
   touchIdAutoUnlockAttempted: false,
   accounts: [],
   websites: [],
+  groups: [],
+  selectedGroup: null,
+  todos: [],
+  todoFilter: "active",
   query: "",
   editingId: null,
   editingWebsiteId: null,
+  editingTodoId: null,
+  detailAccountId: null,
+  editingGroupOriginal: null,
   environmentDrafts: [],
   hiddenPasswords: new Set(),
   expandedAccounts: new Set(),
-  draggedAccountId: null,
-  dragDropHandled: false,
+  detailHiddenPasswords: new Set(),
   busy: false,
   lastActivitySent: 0,
   toastTimer: null,
   confirmResolver: null,
 };
+
+let accountsSortable = null;
+let todosSortable = null;
+let accountOrderSavePending = false;
+let accountOrderRevision = 0;
+let todoOrderRevision = 0;
+let lastAccountDragEndedAt = 0;
+let lastTodoDragEndedAt = 0;
 
 const elements = {
   setupScreen: $("#setup-screen"),
@@ -49,8 +63,17 @@ const elements = {
   mainPanel: $(".main-panel"),
   accountsView: $("#accounts-view"),
   websitesView: $("#websites-view"),
+  todosView: $("#todos-view"),
+  sidebarGroups: $("#sidebar-groups"),
   navAccounts: $("#nav-accounts"),
   navWebsites: $("#nav-websites"),
+  navTodos: $("#nav-todos"),
+  todoCount: $("#todo-count"),
+  groupNavList: $("#group-nav-list"),
+  navUngrouped: $("#nav-ungrouped"),
+  ungroupedCount: $("#ungrouped-count"),
+  addGroupBtn: $("#add-group-btn"),
+  clearGroupFilterBtn: $("#clear-group-filter-btn"),
   accountSearchBox: $("#account-search-box"),
   accountCount: $("#sidebar-count"),
   websiteCount: $("#website-count"),
@@ -67,24 +90,66 @@ const elements = {
   websitesEmpty: $("#websites-empty"),
   addWebsiteBtn: $("#add-website-btn"),
   emptyAddWebsiteBtn: $("#empty-add-website-btn"),
+  addTodoBtn: $("#add-todo-btn"),
+  clearCompletedBtn: $("#clear-completed-btn"),
+  todoQuickForm: $("#todo-quick-form"),
+  todoQuickTitle: $("#todo-quick-title"),
+  todoQuickPriority: $("#todo-quick-priority"),
+  todoQuickDue: $("#todo-quick-due"),
+  todoList: $("#todo-list"),
+  todosEmpty: $("#todos-empty"),
+  todoEmptyTitle: $("#todo-empty-title"),
+  todoEmptyCopy: $("#todo-empty-copy"),
+  todosTitle: $("#todos-title"),
+  todosSubtitle: $("#todos-subtitle"),
+  todoSummary: $("#todo-summary"),
+  todoDialog: $("#todo-dialog"),
+  todoForm: $("#todo-form"),
+  todoKicker: $("#todo-kicker"),
+  todoDialogTitle: $("#todo-dialog-title"),
+  todoTitleInput: $("#todo-title-input"),
+  todoPriorityInput: $("#todo-priority-input"),
+  todoDueInput: $("#todo-due-input"),
+  todoNotesInput: $("#todo-notes-input"),
+  todoError: $("#todo-error"),
+  saveTodoBtn: $("#save-todo-btn"),
+  todoDeleteBtn: $("#todo-delete-btn"),
   addAccountBtn: $("#add-account-btn"),
   lockBtn: $("#lock-btn"),
   changePasswordBtn: $("#change-password-btn"),
   exportBackupBtn: $("#export-backup-btn"),
   importBackupBtn: $("#import-backup-btn"),
   toggleTouchIdBtn: $("#toggle-touch-id-btn"),
+  settingsTouchIdRow: $("#settings-touch-id-row"),
+  settingsDialog: $("#settings-dialog"),
+  openSettingsBtn: $("#open-settings-btn"),
   toggleRequirePasswordBtn: $("#toggle-require-password-btn"),
   accountDialog: $("#account-dialog"),
   accountForm: $("#account-form"),
   accountKicker: $("#account-kicker"),
   accountDialogTitle: $("#account-dialog-title"),
   accountName: $("#account-name"),
+  accountGroup: $("#account-group"),
+  groupOptions: $("#group-options"),
   accountNotes: $("#account-notes"),
   accountError: $("#account-error"),
   saveAccountBtn: $("#save-account-btn"),
   deleteAccountBtn: $("#delete-account-btn"),
   addEnvironmentBtn: $("#add-environment-btn"),
   environmentList: $("#environment-list"),
+  detailDialog: $("#detail-dialog"),
+  detailKicker: $("#detail-kicker"),
+  detailTitle: $("#detail-title"),
+  detailBody: $("#detail-body"),
+  detailEditBtn: $("#detail-edit-btn"),
+  detailDeleteBtn: $("#detail-delete-btn"),
+  groupDialog: $("#group-dialog"),
+  groupForm: $("#group-form"),
+  groupDialogTitle: $("#group-dialog-title"),
+  groupNameInput: $("#group-name-input"),
+  groupError: $("#group-error"),
+  saveGroupBtn: $("#save-group-btn"),
+  groupDeleteBtn: $("#group-delete-btn"),
   passwordDialog: $("#password-dialog"),
   passwordForm: $("#password-form"),
   currentMasterPassword: $("#current-master-password"),
@@ -217,7 +282,9 @@ function toggleTheme() {
 function updateTouchIdUi() {
   const { supported, enabled } = state.touchId;
   elements.touchIdUnlockBtn.classList.toggle("hidden", !(supported && enabled));
-  elements.toggleTouchIdBtn.classList.toggle("hidden", !supported);
+  if (elements.settingsTouchIdRow) {
+    elements.settingsTouchIdRow.classList.toggle("hidden", !supported);
+  }
   const label = enabled ? "关闭 Touch ID 解锁" : "启用 Touch ID 解锁";
   const labelElement = $("#touch-id-label", elements.toggleTouchIdBtn);
   if (labelElement) {
@@ -391,6 +458,7 @@ function closeAllDialogs() {
 
 function clearHiddenPasswords() {
   state.hiddenPasswords.clear();
+  state.detailHiddenPasswords.clear();
 }
 
 function clearExpandedAccounts() {
@@ -419,6 +487,16 @@ function resetWebsiteForm() {
   state.editingWebsiteId = null;
 }
 
+function resetTodoForm() {
+  elements.todoForm.reset();
+  clearError(elements.todoError);
+  state.editingTodoId = null;
+  elements.todoPriorityInput.value = "medium";
+  elements.todoKicker.textContent = "工作清单";
+  elements.todoDialogTitle.textContent = "新建待办";
+  elements.todoDeleteBtn.classList.add("hidden");
+}
+
 function createEnvironmentDraft(environment = {}) {
   const clientId =
     typeof crypto.randomUUID === "function"
@@ -427,7 +505,10 @@ function createEnvironmentDraft(environment = {}) {
   return {
     clientId,
     id: typeof environment.id === "string" && environment.id ? environment.id : null,
-    label: typeof environment.label === "string" ? environment.label : "",
+    label:
+      typeof environment.label === "string" && environment.label !== "默认环境"
+        ? environment.label
+        : "",
     username: typeof environment.username === "string" ? environment.username : "",
     password: typeof environment.password === "string" ? environment.password : "",
     website: typeof environment.website === "string" ? environment.website : "",
@@ -448,9 +529,9 @@ function renderEnvironmentEditors() {
     labelInput.type = "text";
     labelInput.maxLength = 80;
     labelInput.className = "environment-label-input";
-    labelInput.placeholder = index === 0 ? "例如：默认环境、生产环境" : "例如：开发环境、测试环境";
+    labelInput.placeholder = "环境名称（可选），如：生产环境";
     labelInput.value = draft.label;
-    labelInput.setAttribute("aria-label", `环境 ${index + 1} 名称`);
+    labelInput.setAttribute("aria-label", `凭据 ${index + 1} 环境名称`);
     labelInput.addEventListener("input", () => {
       draft.label = labelInput.value;
     });
@@ -471,6 +552,10 @@ function renderEnvironmentEditors() {
       );
       renderEnvironmentEditors();
     });
+    const indexLabel = state.environmentDrafts.length > 1 ? `凭据 ${index + 1}` : "默认凭据";
+    number.textContent = state.environmentDrafts.length > 1 ? String(index + 1) : "•";
+    number.title = indexLabel;
+    number.setAttribute("aria-label", indexLabel);
     head.append(number, labelWrap, removeButton);
 
     const fields = createElement("div", "environment-fields");
@@ -483,7 +568,7 @@ function renderEnvironmentEditors() {
     usernameInput.placeholder = "用户名 / 邮箱";
     usernameInput.value = draft.username;
     usernameInput.autocomplete = "off";
-    usernameInput.setAttribute("aria-label", `环境 ${index + 1} 用户名`);
+    usernameInput.setAttribute("aria-label", `凭据 ${index + 1} 用户名`);
     usernameInput.addEventListener("input", () => {
       draft.username = usernameInput.value;
     });
@@ -497,7 +582,7 @@ function renderEnvironmentEditors() {
     passwordInput.placeholder = "密码";
     passwordInput.value = draft.password;
     passwordInput.autocomplete = "new-password";
-    passwordInput.setAttribute("aria-label", `环境 ${index + 1} 密码`);
+    passwordInput.setAttribute("aria-label", `凭据 ${index + 1} 密码`);
     passwordInput.addEventListener("input", () => {
       draft.password = passwordInput.value;
     });
@@ -518,7 +603,7 @@ function renderEnvironmentEditors() {
     websiteInput.placeholder = "网站（可选）";
     websiteInput.value = draft.website;
     websiteInput.autocomplete = "off";
-    websiteInput.setAttribute("aria-label", `环境 ${index + 1} 网站`);
+    websiteInput.setAttribute("aria-label", `凭据 ${index + 1} 网站`);
     websiteInput.addEventListener("input", () => {
       draft.website = websiteInput.value;
     });
@@ -538,16 +623,33 @@ function clearSensitiveUi() {
   state.activeView = "accounts";
   state.accounts = [];
   state.websites = [];
+  state.groups = [];
+  state.selectedGroup = null;
+  state.todos = [];
+  state.todoFilter = "active";
+  state.detailAccountId = null;
   state.query = "";
   state.editingId = null;
   state.editingWebsiteId = null;
-  state.draggedAccountId = null;
-  state.dragDropHandled = false;
+  state.editingTodoId = null;
+  accountOrderRevision += 1;
+  accountOrderSavePending = false;
+  todoOrderRevision += 1;
+  destroyAccountsSortable();
+  destroyTodosSortable();
   elements.accountsGrid.replaceChildren();
   elements.websitesGrid.replaceChildren();
+  elements.todoList.replaceChildren();
   elements.websitesGrid.classList.add("hidden");
   elements.websitesEmpty.classList.add("hidden");
+  elements.todosEmpty.classList.add("hidden");
   elements.websiteCount.textContent = "0";
+  elements.todoCount.textContent = "0";
+  elements.todoQuickForm.reset();
+  elements.todoQuickPriority.value = "medium";
+  elements.ungroupedCount.textContent = "0";
+  elements.groupNavList.replaceChildren();
+  elements.groupOptions.replaceChildren();
   elements.searchInput.value = "";
   elements.clearSearch.classList.add("hidden");
   elements.unlockPassword.value = "";
@@ -555,6 +657,8 @@ function clearSensitiveUi() {
   elements.unlockForm.reset();
   resetAccountForm();
   resetWebsiteForm();
+  resetTodoForm();
+  resetGroupForm();
   elements.passwordForm.reset();
   elements.importForm.reset();
   elements.resetForm.reset();
@@ -577,19 +681,57 @@ function showScreen(name) {
 }
 
 function setActiveView(view) {
-  const target = view === "websites" ? "websites" : "accounts";
+  const target = view === "websites" || view === "todos" ? view : "accounts";
   state.activeView = target;
   elements.accountsView.classList.toggle("hidden", target !== "accounts");
   elements.websitesView.classList.toggle("hidden", target !== "websites");
-  elements.navAccounts.classList.toggle("active", target === "accounts");
+  elements.todosView.classList.toggle("hidden", target !== "todos");
+  elements.sidebarGroups.classList.toggle("hidden", target === "todos");
+  elements.navAccounts.classList.toggle(
+    "active",
+    target === "accounts" && state.selectedGroup === null,
+  );
   elements.navWebsites.classList.toggle("active", target === "websites");
-  elements.accountSearchBox.classList.toggle("hidden", target !== "accounts");
+  elements.navTodos.classList.toggle("active", target === "todos");
   if (elements.mainPanel) {
     elements.mainPanel.scrollTop = 0;
   }
   if (target === "websites") {
     renderWebsites();
     void loadWebsites();
+  } else if (target === "todos") {
+    renderTodos();
+    void loadTodos();
+  } else {
+    renderGroupNav();
+  }
+}
+
+async function loadTodos({ render = true } = {}) {
+  if (!window.acount.todos) {
+    return;
+  }
+  try {
+    const todos = await window.acount.todos.list();
+    state.todos = Array.isArray(todos) ? todos : [];
+    updateTodoBadge();
+    if (render) {
+      renderTodos();
+    }
+  } catch (error) {
+    showToast(error.message || "读取待办事项失败。");
+  }
+}
+
+async function loadGroups({ render = true } = {}) {
+  try {
+    const groups = window.acount.groups ? await window.acount.groups.list() : [];
+    state.groups = Array.isArray(groups) ? groups : [];
+  } catch {
+    state.groups = [];
+  }
+  if (render) {
+    renderGroupNav();
   }
 }
 
@@ -623,15 +765,26 @@ function showVault(accounts) {
   clearExpandedAccounts();
   state.accounts = Array.isArray(accounts) ? accounts : [];
   state.websites = [];
+  state.groups = [];
+  state.selectedGroup = null;
+  state.todos = [];
+  state.todoFilter = "active";
+  state.detailAccountId = null;
   state.query = "";
   elements.websitesGrid.replaceChildren();
   elements.websiteCount.textContent = "0";
+  elements.todoCount.textContent = "0";
+  elements.todoQuickForm.reset();
+  elements.todoQuickPriority.value = "medium";
+  elements.ungroupedCount.textContent = "0";
   elements.searchInput.value = "";
   elements.clearSearch.classList.add("hidden");
   setActiveView("accounts");
   showScreen("vault");
   renderAccounts();
+  void loadGroups();
   void loadWebsites({ render: false });
+  void loadTodos({ render: false });
 }
 
 function toneFor(name) {
@@ -654,51 +807,217 @@ function formatShortDate(iso) {
   return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
 }
 
+function groupFilterLabel(group) {
+  if (group === "") {
+    return "未分组";
+  }
+  return group;
+}
+
+function matchesSelectedGroup(account) {
+  if (state.selectedGroup === null) {
+    return true;
+  }
+  const group = (account.group || "").trim();
+  if (state.selectedGroup === "") {
+    return group === "";
+  }
+  return group.toLocaleLowerCase() === state.selectedGroup.toLocaleLowerCase();
+}
+
+function renderGroupNav() {
+  elements.accountCount.textContent = String(state.accounts.length);
+  const groupCounts = new Map();
+  let ungrouped = 0;
+  for (const account of state.accounts) {
+    const group = (account.group || "").trim();
+    if (!group) {
+      ungrouped += 1;
+    } else {
+      const key = group.toLocaleLowerCase();
+      const entry = groupCounts.get(key);
+      if (entry) {
+        entry.count += 1;
+      } else {
+        groupCounts.set(key, { name: group, count: 1 });
+      }
+    }
+  }
+  for (const group of state.groups) {
+    const name = (group.name || group || "").trim();
+    if (!name) {
+      continue;
+    }
+    const key = name.toLocaleLowerCase();
+    if (!groupCounts.has(key)) {
+      groupCounts.set(key, { name, count: 0 });
+    }
+  }
+  const items = Array.from(groupCounts.values()).sort((first, second) =>
+    first.name.localeCompare(second.name, "zh-CN"),
+  );
+
+  elements.groupNavList.replaceChildren(
+    ...items.map((item) => {
+      const row = createElement("div", "group-nav-row");
+      const button = createElement("button", "nav-item group-nav-item");
+      button.type = "button";
+      const isActive =
+        state.selectedGroup !== null &&
+        state.selectedGroup !== "" &&
+        state.selectedGroup.toLocaleLowerCase() === item.name.toLocaleLowerCase();
+      button.classList.toggle("active", isActive);
+      button.setAttribute("aria-pressed", String(isActive));
+
+      const left = createElement("span", "group-nav-label");
+      left.append(icon("folder"), createElement("span", "group-nav-name", item.name));
+      left.title = item.name;
+      button.append(left, createElement("span", "count-pill", String(item.count)));
+      button.addEventListener("click", () => {
+        toggleGroupFilter(item.name);
+      });
+      button.addEventListener("dblclick", () => {
+        openGroupDialog({ name: item.name });
+      });
+
+      const editButton = createElement("button", "group-edit-btn");
+      editButton.type = "button";
+      editButton.title = `编辑分组 ${item.name}`;
+      editButton.setAttribute("aria-label", `编辑分组 ${item.name}`);
+      editButton.append(icon("edit"));
+      editButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+        openGroupDialog({ name: item.name });
+      });
+
+      row.append(button, editButton);
+      return row;
+    }),
+  );
+
+  elements.navUngrouped.classList.toggle(
+    "active",
+    state.activeView === "accounts" && state.selectedGroup === "",
+  );
+  elements.navUngrouped.setAttribute(
+    "aria-pressed",
+    String(state.activeView === "accounts" && state.selectedGroup === ""),
+  );
+  elements.ungroupedCount.textContent = String(ungrouped);
+  elements.navAccounts.classList.toggle(
+    "active",
+    state.activeView === "accounts" && state.selectedGroup === null,
+  );
+
+  elements.groupOptions.replaceChildren(
+    ...items.map((item) => {
+      const option = document.createElement("option");
+      option.value = item.name;
+      return option;
+    }),
+  );
+  elements.clearGroupFilterBtn.classList.toggle("hidden", state.selectedGroup === null);
+}
+
+function setGroupFilter(group) {
+  state.selectedGroup = group === null ? null : group;
+  if (state.activeView !== "accounts") {
+    setActiveView("accounts");
+  }
+  renderGroupNav();
+  renderAccounts();
+}
+
+function toggleGroupFilter(group) {
+  if (state.selectedGroup !== null && state.selectedGroup.toLocaleLowerCase() === group.toLocaleLowerCase()) {
+    setGroupFilter(null);
+  } else {
+    setGroupFilter(group);
+  }
+}
+
 function filteredAccounts() {
   const query = state.query.trim().toLocaleLowerCase();
-  if (!query) {
-    return state.accounts;
-  }
-  return state.accounts.filter((account) =>
-    [
+  return state.accounts.filter((account) => {
+    if (!matchesSelectedGroup(account)) {
+      return false;
+    }
+    if (!query) {
+      return true;
+    }
+    return [
       account.name,
+      account.group || "",
       account.notes,
       ...(account.environments || []).flatMap((environment) => [
-        environment.label,
-        environment.username,
-        environment.website,
+        environment.label || "",
+        environment.username || "",
+        environment.website || "",
       ]),
     ]
       .join("\n")
       .toLocaleLowerCase()
-      .includes(query),
-  );
+      .includes(query);
+  });
 }
 
-function togglePasswordVisibility(accountId, environmentId) {
+function isDefaultLabel(label) {
+  return !label || label.trim() === "" || label.trim() === "默认环境";
+}
+
+function togglePasswordVisibility(accountId, environmentId, { detail = false } = {}) {
   const key = `${accountId}:${environmentId}`;
-  if (state.hiddenPasswords.has(key)) {
-    state.hiddenPasswords.delete(key);
+  const targetSet = detail ? state.detailHiddenPasswords : state.hiddenPasswords;
+  if (targetSet.has(key)) {
+    targetSet.delete(key);
   } else {
-    state.hiddenPasswords.add(key);
+    targetSet.add(key);
   }
-  renderAccounts();
+  if (detail) {
+    renderAccountDetail();
+  } else {
+    renderAccounts();
+  }
 }
 
 async function copyAccountField(accountId, environmentId, field) {
   try {
     const result = await window.acount.accounts.copyField(accountId, environmentId, field);
-    showToast(
-      field === "password"
-        ? `密码已复制，${result.clearAfterSeconds} 秒后自动清除`
-        : `用户名已复制，${result.clearAfterSeconds} 秒后自动清除`,
-    );
+    const labels = { password: "密码", username: "用户名", website: "网站", notes: "备注" };
+    const label = labels[field] || "内容";
+    showToast(`${label}已复制，${result.clearAfterSeconds} 秒后自动清除`);
   } catch (error) {
     showToast(error.message || "复制失败。");
   }
 }
 
-async function deleteAccountFromCard(account) {
+async function openAccountWebsite(accountId, environmentId) {
+  try {
+    await window.acount.accounts.openWebsite(accountId, environmentId);
+  } catch (error) {
+    showToast(error.message || "无法打开网站链接。");
+  }
+}
+
+async function copyStandaloneWebsite(website) {
+  try {
+    if (window.acount.websites.copy) {
+      const result = await window.acount.websites.copy(website.id);
+      showToast(`网站已复制，${result.clearAfterSeconds} 秒后自动清除`);
+      return;
+    }
+    await navigator.clipboard.writeText(website.url);
+    showToast("网站已复制");
+  } catch (error) {
+    showToast(error.message || "复制网站失败。");
+  }
+}
+
+async function deleteAccountById(id) {
+  const account = state.accounts.find((item) => item.id === id);
+  if (!account) {
+    return;
+  }
   const confirmed = await askConfirm({
     title: "删除账号？",
     message: `“${account.name}”将从本地保险库中永久删除，无法恢复。`,
@@ -710,8 +1029,10 @@ async function deleteAccountFromCard(account) {
   try {
     const accounts = await window.acount.accounts.remove(account.id);
     state.accounts = accounts;
-    state.hiddenPasswords.clear();
+    clearHiddenPasswords();
     state.expandedAccounts.delete(account.id);
+    closeDialog(elements.detailDialog);
+    renderGroupNav();
     renderAccounts();
     showToast("账号已删除");
   } catch (error) {
@@ -719,255 +1040,464 @@ async function deleteAccountFromCard(account) {
   }
 }
 
+function createCopyButton(label, onClick, className = "mini-copy") {
+  const button = createElement("button", className);
+  button.type = "button";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.append(icon("copy"));
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    onClick();
+  });
+  return button;
+}
+
+function createIconActionButton(iconName, label, onClick, className = "icon-btn") {
+  const button = createElement("button", className);
+  button.type = "button";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.append(icon(iconName));
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    onClick();
+  });
+  return button;
+}
+
+function buildPasswordBox(account, environment, { detail = false } = {}) {
+  const passwordKey = `${account.id}:${environment.id}`;
+  const targetSet = detail ? state.detailHiddenPasswords : state.hiddenPasswords;
+  const isHidden = targetSet.has(passwordKey);
+  const hasPassword = Boolean(environment.password);
+  const passwordRow = createElement("div", detail ? "detail-password-row" : "password-row");
+  const passwordCode = createElement(
+    "code",
+    `${detail ? "detail-password-code" : "password-code"}${isHidden ? "" : " visible"}`,
+    isHidden ? "••••••••••••" : environment.password || "未填写密码",
+  );
+  passwordCode.title = !isHidden && environment.password ? environment.password : "";
+  passwordRow.append(passwordCode);
+
+  if (hasPassword) {
+    passwordRow.append(
+      createIconActionButton(
+        isHidden ? "eye-off" : "eye",
+        isHidden ? "显示密码" : "隐藏密码",
+        () => togglePasswordVisibility(account.id, environment.id, { detail }),
+      ),
+    );
+    const copyButton = createElement(
+      "button",
+      detail ? "copy-password-btn" : "copy-icon-btn",
+    );
+    copyButton.type = "button";
+    if (detail) {
+      copyButton.append(icon("copy"), document.createTextNode("复制"));
+    } else {
+      copyButton.append(icon("copy"));
+      copyButton.title = "复制密码";
+    }
+    copyButton.setAttribute("aria-label", `复制 ${account.name} 的密码`);
+    copyButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void copyAccountField(account.id, environment.id, "password");
+    });
+    passwordRow.append(copyButton);
+  }
+  return passwordRow;
+}
+
 function buildAccountCard(account) {
   const card = createElement("article", "account-card");
   card.dataset.id = account.id;
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
+  card.setAttribute("aria-label", `查看 ${account.name} 的详情`);
 
   const top = createElement("div", "account-top");
   const avatar = createElement("div", "avatar", Array.from(account.name.trim())[0]?.toUpperCase() || "?");
   avatar.dataset.tone = String(toneFor(account.name));
 
   const identity = createElement("div", "account-identity");
-  const name = createElement("h3", "account-name", account.name);
-  const summary = createElement(
-    "div",
-    "username-line",
-    account.environmentCount > 1
-      ? `${account.environmentCount} 个环境`
-      : account.environments[0]?.label || "默认环境",
-  );
-  identity.append(name, summary);
-
-  const searchActive = state.query.trim().length > 0;
-  const isExpanded = state.expandedAccounts.has(account.id);
-  const visibleEnvironments =
-    isExpanded || searchActive ? account.environments : account.environments.slice(0, 1);
+  identity.append(createElement("h3", "account-name", account.name));
+  const metaText = account.group
+    ? `分组 · ${account.group}`
+    : account.environments.length > 1
+      ? `${account.environments.length} 组凭据`
+      : "本地账号";
+  const meta = createElement("span", "account-card-sub", metaText);
+  meta.title = account.group ? `分组：${account.group}` : metaText;
+  identity.append(meta);
 
   const actions = createElement("div", "card-actions");
-  if (!searchActive && account.environments.length > 1) {
-    const toggleButton = createElement("button", "card-environment-toggle");
-    toggleButton.type = "button";
-    toggleButton.setAttribute("aria-expanded", String(isExpanded));
-    toggleButton.title = isExpanded
-      ? "收起环境"
-      : `展开其余 ${account.environments.length - 1} 个环境`;
-    toggleButton.setAttribute("aria-label", toggleButton.title);
-    toggleButton.append(
-      createElement("span", "", isExpanded ? "收起" : "展开"),
-      icon("chevron"),
-    );
-    toggleButton.addEventListener("click", () => {
-      if (state.expandedAccounts.has(account.id)) {
-        state.expandedAccounts.delete(account.id);
-      } else {
-        state.expandedAccounts.add(account.id);
-      }
-      renderAccounts();
-    });
-    actions.append(toggleButton);
-  }
-  const editButton = createElement("button", "icon-btn");
-  editButton.type = "button";
-  editButton.title = "编辑账号";
-  editButton.setAttribute("aria-label", `编辑 ${account.name}`);
-  editButton.append(icon("edit"));
-  editButton.addEventListener("click", () => openAccountForEdit(account.id));
-  actions.append(editButton);
-  const deleteButton = createElement("button", "icon-btn danger-icon");
-  deleteButton.type = "button";
-  deleteButton.title = "删除账号";
-  deleteButton.setAttribute("aria-label", `删除 ${account.name}`);
-  deleteButton.append(icon("trash"));
-  deleteButton.addEventListener("click", () => {
-    void deleteAccountFromCard(account);
-  });
-  actions.append(deleteButton);
+  actions.append(
+    createIconActionButton("edit", "编辑账号", () => openAccountForEdit(account.id)),
+    createIconActionButton("trash", "删除账号", () => deleteAccountById(account.id), "icon-btn danger-icon"),
+  );
+  top.append(avatar, identity, actions);
+  card.append(top);
 
-  if (!searchActive && state.accounts.length > 1) {
-    let allowCardDrag = true;
-    card.draggable = true;
-    card.classList.add("sortable");
-    card.addEventListener("pointerdown", (event) => {
-      const target = event.target instanceof Element ? event.target : null;
-      allowCardDrag = !(
-        target &&
-        target.closest(
-          "button, a, input, textarea, select, .account-env-row, .account-name, .username-line",
-        )
+  const nonEmptyEnvironments = (account.environments || []).filter((environment) =>
+    Boolean(
+      environment.username ||
+        environment.password ||
+        environment.website ||
+        !isDefaultLabel(environment.label),
+    ),
+  );
+  const primary = nonEmptyEnvironments[0] || account.environments?.[0];
+  const environmentsBox = createElement("div", "account-environments");
+
+  if (primary) {
+    const environmentRow = createElement("div", "account-env-row");
+    environmentRow.dataset.environmentId = primary.id;
+    const showLabel = !isDefaultLabel(primary.label);
+    const showUsername = Boolean(primary.username);
+    const showWebsite = Boolean(primary.website);
+    const showPassword = Boolean(primary.password);
+
+    if (showLabel || showWebsite) {
+      const environmentHead = createElement("div", "account-env-head");
+      if (showLabel) {
+        environmentHead.append(createElement("span", "env-pill", primary.label));
+      }
+      if (showWebsite) {
+        const siteWrap = createElement("div", "env-site-wrap");
+        siteWrap.title = primary.website;
+        siteWrap.append(
+          createElement("span", "env-site", primary.website),
+          createCopyButton(`复制网站 ${primary.website}`, () =>
+            copyAccountField(account.id, primary.id, "website"),
+          ),
+        );
+        environmentHead.append(siteWrap);
+      }
+      environmentRow.append(environmentHead);
+    }
+
+    if (showUsername) {
+      const usernameRow = createElement("div", "env-username-row");
+      usernameRow.append(createElement("span", "env-username", primary.username));
+      usernameRow.title = primary.username;
+      usernameRow.append(
+        createCopyButton(`复制用户名 ${primary.username}`, () =>
+          copyAccountField(account.id, primary.id, "username"),
+        ),
       );
-    });
-    card.addEventListener("dragstart", (event) => {
-      if (!allowCardDrag) {
-        event.preventDefault();
-        return;
-      }
-      state.draggedAccountId = account.id;
-      state.dragDropHandled = false;
-      card.classList.add("dragging");
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", account.id);
-    });
-    card.addEventListener("dragend", () => {
-      card.classList.remove("dragging");
-      const handled = state.dragDropHandled;
-      state.draggedAccountId = null;
-      state.dragDropHandled = false;
-      if (!handled) {
-        renderAccounts();
-      }
-    });
-    card.addEventListener("dragover", (event) => {
-      if (!state.draggedAccountId || state.draggedAccountId === account.id) {
-        return;
-      }
+      environmentRow.append(usernameRow);
+    }
+
+    if (showPassword) {
+      environmentRow.append(buildPasswordBox(account, primary));
+    }
+    environmentsBox.append(environmentRow);
+  } else {
+    environmentsBox.append(createElement("div", "env-empty-hint", "暂未填写凭据，点击查看详情"));
+  }
+  card.append(environmentsBox);
+
+  const extraCount = Math.max(0, (account.environments?.length || 0) - 1);
+  const foot = createElement("div", "account-card-foot");
+  const noteText = extraCount > 0 ? `另有 ${extraCount} 组凭据` : account.notes || "点击卡片查看全部";
+  const footText = createElement("span", "account-foot-hint", noteText);
+  footText.title = account.notes || noteText;
+  foot.append(footText, createElement("span", "account-foot-date", formatShortDate(account.updatedAt)));
+  card.append(foot);
+
+  card.addEventListener("click", () => {
+    if (Date.now() - lastAccountDragEndedAt < 200) {
+      return;
+    }
+    void openAccountDetail(account.id);
+  });
+  card.addEventListener("keydown", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && event.target === card) {
       event.preventDefault();
-      if (event.dataTransfer) {
-        event.dataTransfer.dropEffect = "move";
+      void openAccountDetail(account.id);
+    }
+  });
+  return card;
+}
+
+function buildDetailRow(labelText, value, onCopy, extraNodes = []) {
+  const row = createElement("div", "detail-field-row");
+  row.append(createElement("span", "detail-field-label", labelText));
+  const valueWrap = createElement("div", "detail-field-value");
+  valueWrap.append(createElement("span", "detail-field-text", value));
+  valueWrap.append(...extraNodes);
+  if (onCopy) {
+    valueWrap.append(createCopyButton(`复制${labelText}`, onCopy));
+  }
+  row.append(valueWrap);
+  return row;
+}
+
+async function openAccountDetail(id) {
+  state.detailAccountId = id;
+  state.detailHiddenPasswords.clear();
+  renderAccountDetail();
+  if (!elements.detailDialog.open) {
+    elements.detailDialog.showModal();
+  }
+  try {
+    const fresh = await window.acount.accounts.get(id);
+    if (state.detailAccountId === id && elements.detailDialog.open) {
+      const index = state.accounts.findIndex((item) => item.id === id);
+      if (index !== -1) {
+        state.accounts[index] = {
+          ...state.accounts[index],
+          ...fresh,
+          environmentCount: fresh.environments.length,
+        };
       }
-      const draggingCard = $$(".account-card", elements.accountsGrid).find(
-        (item) => item.dataset.id === state.draggedAccountId,
+      renderAccountDetail();
+      renderAccounts();
+    }
+  } catch {
+    // The list copy is already rendered in the dialog.
+  }
+}
+
+function renderAccountDetail() {
+  if (!state.detailAccountId || !elements.detailDialog.open) {
+    return;
+  }
+  const account = state.accounts.find((item) => item.id === state.detailAccountId);
+  if (!account) {
+    closeDialog(elements.detailDialog);
+    return;
+  }
+  elements.detailKicker.textContent = account.group ? `分组 · ${account.group}` : "账号详情";
+  elements.detailTitle.textContent = account.name;
+
+  const body = createElement("div", "detail-sections");
+  const environments = account.environments || [];
+  environments.forEach((environment, index) => {
+    const block = createElement("section", "detail-env-block");
+    const head = createElement("div", "detail-env-head");
+    const titleText = isDefaultLabel(environment.label)
+      ? environments.length > 1
+        ? `凭据 ${index + 1}`
+        : "登录凭据"
+      : environment.label;
+    head.append(
+      createElement("h3", "detail-env-title", titleText),
+      createElement("span", "detail-env-index", `${index + 1}/${environments.length}`),
+    );
+    block.append(head);
+
+    if (environment.username) {
+      block.append(
+        buildDetailRow("账号", environment.username, () =>
+          copyAccountField(account.id, environment.id, "username"),
+        ),
       );
-      if (!draggingCard || draggingCard === card) {
+    }
+
+    const showPassword = Boolean(environment.password);
+    if (showPassword) {
+      const passwordSection = createElement("div", "detail-password-section");
+      passwordSection.append(createElement("span", "detail-field-label", "密码"));
+      passwordSection.append(buildPasswordBox(account, environment, { detail: true }));
+      block.append(passwordSection);
+    }
+
+    if (environment.website) {
+      const openBtn = createIconActionButton(
+        "external",
+        "在浏览器中打开网站",
+        () => openAccountWebsite(account.id, environment.id),
+      );
+      block.append(
+        buildDetailRow("网站", environment.website, () =>
+          copyAccountField(account.id, environment.id, "website"),
+        [openBtn]),
+      );
+    }
+    body.append(block);
+  });
+
+  if (account.notes) {
+    const notesBlock = createElement("section", "detail-notes-block");
+    const head = createElement("div", "detail-notes-head");
+    head.append(
+      createElement("span", "detail-field-label", "备注"),
+      createCopyButton("复制备注", () => copyAccountField(account.id, "", "notes")),
+    );
+    notesBlock.append(head, createElement("p", "detail-notes-text", account.notes));
+    body.append(notesBlock);
+  }
+
+  body.append(
+    createElement("p", "detail-updated", `更新于 ${formatShortDate(account.updatedAt)} · 点击复制图标即可快速复制`),
+  );
+  elements.detailBody.replaceChildren(body);
+}
+
+function destroyAccountsSortable() {
+  if (accountsSortable) {
+    accountsSortable.destroy();
+    accountsSortable = null;
+  }
+  document.body.classList.remove("account-sorting");
+}
+
+function persistAccountOrder(orderedIds) {
+  const accountsById = new Map(state.accounts.map((account) => [account.id, account]));
+  const visibleSet = new Set(orderedIds);
+  const reorderedVisible = orderedIds.map((id) => accountsById.get(id));
+  if (reorderedVisible.some((account) => !account)) {
+    renderAccounts();
+    return;
+  }
+  let cursor = 0;
+  const previousAccounts = state.accounts;
+  const nextAccounts = state.accounts.map((account) =>
+    visibleSet.has(account.id) ? reorderedVisible[cursor++] : account,
+  );
+  state.accounts = nextAccounts;
+  accountOrderSavePending = true;
+  accountsSortable?.option("disabled", true);
+  const revision = ++accountOrderRevision;
+
+  window.acount.accounts
+    .reorder(orderedIds)
+    .then((accounts) => {
+      if (revision !== accountOrderRevision || state.screen !== "vault") {
         return;
       }
-      const rect = card.getBoundingClientRect();
-      const placeAfter = event.clientY > rect.top + rect.height / 2;
-      if (placeAfter) {
-        card.after(draggingCard);
-      } else {
-        card.before(draggingCard);
+      state.accounts = accounts;
+      renderGroupNav();
+      showToast("账号顺序已保存");
+    })
+    .catch((error) => {
+      if (revision !== accountOrderRevision || state.screen !== "vault") {
+        return;
       }
+      state.accounts = previousAccounts;
+      renderAccounts();
+      showToast(error.message || "排序保存失败，请重试。");
+    })
+    .finally(() => {
+      if (revision !== accountOrderRevision) {
+        return;
+      }
+      accountOrderSavePending = false;
+      accountsSortable?.option("disabled", false);
     });
-    card.addEventListener("drop", async (event) => {
-      if (!state.draggedAccountId) {
+}
+
+function setupAccountsSortable(enabled) {
+  destroyAccountsSortable();
+  if (!enabled || typeof window.Sortable !== "function") {
+    return;
+  }
+
+  accountsSortable = new window.Sortable(elements.accountsGrid, {
+    animation: 200,
+    easing: "cubic-bezier(0.2, 0, 0, 1)",
+    ghostClass: "account-card--ghost",
+    chosenClass: "account-card--chosen",
+    dragClass: "account-card--drag",
+    fallbackClass: "account-card--fallback",
+    filter: "button, a, input, textarea, select",
+    preventOnFilter: false,
+    forceFallback: true,
+    fallbackOnBody: true,
+    fallbackTolerance: 6,
+    swapThreshold: 0.65,
+    invertSwap: false,
+    scroll: true,
+    scrollSensitivity: 72,
+    scrollSpeed: 18,
+    bubbleScroll: true,
+    delayOnTouchOnly: true,
+    delay: 80,
+    touchStartThreshold: 4,
+    onStart() {
+      lastAccountDragEndedAt = Date.now();
+      document.body.classList.add("account-sorting");
+    },
+    onEnd(event) {
+      lastAccountDragEndedAt = Date.now();
+      document.body.classList.remove("account-sorting");
+      if (event.oldIndex === event.newIndex) {
         return;
       }
-      event.preventDefault();
-      state.dragDropHandled = true;
       const orderedIds = $$(".account-card", elements.accountsGrid).map(
         (item) => item.dataset.id,
       );
-      try {
-        const accounts = await window.acount.accounts.reorder(orderedIds);
-        state.accounts = accounts;
-        state.draggedAccountId = null;
-        renderAccounts();
-        showToast("账号顺序已保存");
-      } catch (error) {
-        state.dragDropHandled = false;
-        showToast(error.message || "排序保存失败，请重试。");
-        renderAccounts();
-      }
-    });
+      persistAccountOrder(orderedIds);
+    },
+  });
+  if (accountOrderSavePending) {
+    accountsSortable.option("disabled", true);
   }
-  top.append(avatar, identity, actions);
+}
 
-  const environments = createElement("div", "account-environments");
-  for (const environment of visibleEnvironments) {
-    const environmentRow = createElement("div", "account-env-row");
-    environmentRow.dataset.environmentId = environment.id;
-
-    const environmentHead = createElement("div", "account-env-head");
-    environmentHead.append(
-      createElement("span", "env-pill", environment.label),
-      createElement("span", "env-site", environment.website || "未填写网站"),
-    );
-
-    const usernameRow = createElement("div", "env-username-row");
-    usernameRow.append(
-      createElement("span", "env-username", environment.username || "未填写用户名"),
-    );
-    if (environment.username) {
-      const copyUsername = createElement("button", "mini-copy");
-      copyUsername.type = "button";
-      copyUsername.title = "复制用户名";
-      copyUsername.setAttribute(
-        "aria-label",
-        `复制 ${account.name} / ${environment.label} 的用户名`,
-      );
-      copyUsername.append(icon("copy"));
-      copyUsername.addEventListener("click", () =>
-        copyAccountField(account.id, environment.id, "username"),
-      );
-      usernameRow.append(copyUsername);
-    }
-
-    const passwordRow = createElement("div", "password-row");
-    const passwordKey = `${account.id}:${environment.id}`;
-    const isHidden = state.hiddenPasswords.has(passwordKey);
-    const passwordCode = createElement(
-      "code",
-      `password-code${isHidden ? "" : " visible"}`,
-      isHidden ? "••••••••••••" : environment.password || "未填写密码",
-    );
-    passwordCode.title = isHidden ? "" : environment.password || "";
-    const visibilityButton = createElement("button", "icon-btn");
-    visibilityButton.type = "button";
-    visibilityButton.title = isHidden ? "显示密码" : "隐藏密码";
-    visibilityButton.setAttribute(
-      "aria-label",
-      isHidden
-        ? `显示 ${account.name} / ${environment.label} 的密码`
-        : `隐藏 ${account.name} / ${environment.label} 的密码`,
-    );
-    visibilityButton.append(icon(isHidden ? "eye-off" : "eye"));
-    visibilityButton.addEventListener("click", () =>
-      togglePasswordVisibility(account.id, environment.id),
-    );
-
-    const copyPasswordButton = createElement("button", "copy-password-btn");
-    copyPasswordButton.type = "button";
-    copyPasswordButton.append(icon("copy"), document.createTextNode("复制密码"));
-    copyPasswordButton.addEventListener("click", () =>
-      copyAccountField(account.id, environment.id, "password"),
-    );
-    passwordRow.append(passwordCode, visibilityButton, copyPasswordButton);
-    environmentRow.append(environmentHead, usernameRow, passwordRow);
-    environments.append(environmentRow);
+function updateAccountGridColumns() {
+  if (!elements.accountsGrid) {
+    return;
   }
-
-  const foot = createElement("div", "account-foot");
-  const note = createElement("span", "site-text");
-  note.append(icon("shield"), document.createTextNode(account.notes || "本地加密保存"));
-  note.title = account.notes || "本地加密保存";
-  const updated = createElement(
-    "span",
-    "updated-text",
-    `更新于 ${formatShortDate(account.updatedAt)}`,
-  );
-  foot.append(note, updated);
-
-  card.append(top, environments, foot);
-  return card;
+  const panelWidth = elements.mainPanel?.clientWidth || window.innerWidth - 258;
+  const width = panelWidth - 60;
+  const columns = width >= 1000 ? 4 : width >= 690 ? 3 : 2;
+  elements.accountsGrid.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
 }
 
 function renderAccounts() {
   const accounts = filteredAccounts();
   const hasAny = state.accounts.length > 0;
   const searching = state.query.trim().length > 0;
+  const hasGroupFilter = state.selectedGroup !== null;
 
-  elements.accountCount.textContent = String(state.accounts.length);
+  destroyAccountsSortable();
+  renderGroupNav();
   elements.clearSearch.classList.toggle("hidden", !searching);
-  elements.listTitle.textContent = searching ? "搜索结果" : "我的账号";
-  elements.listSubtitle.textContent = searching
-    ? `找到 ${accounts.length} 个匹配账号`
-    : hasAny
+
+  if (hasGroupFilter) {
+    elements.listTitle.textContent = groupFilterLabel(state.selectedGroup);
+  } else {
+    elements.listTitle.textContent = searching ? "搜索结果" : "我的账号";
+  }
+
+  if (searching && hasGroupFilter) {
+    elements.listSubtitle.textContent = `在“${groupFilterLabel(state.selectedGroup)}”中找到 ${accounts.length} 个匹配账号`;
+  } else if (searching) {
+    elements.listSubtitle.textContent = `找到 ${accounts.length} 个匹配账号`;
+  } else if (hasGroupFilter) {
+    elements.listSubtitle.textContent = `共 ${accounts.length} 个账号 · 再次点击侧边栏分组可取消筛选`;
+  } else {
+    elements.listSubtitle.textContent = hasAny
       ? `共 ${state.accounts.length} 个账号，全部经过本地加密`
       : "所有账号信息都经过本地加密";
+  }
 
   elements.accountsGrid.replaceChildren(...accounts.map(buildAccountCard));
   elements.accountsGrid.classList.toggle("hidden", accounts.length === 0);
+  updateAccountGridColumns();
   elements.emptyState.classList.toggle("hidden", accounts.length !== 0);
+  setupAccountsSortable(!searching && accounts.length > 1);
 
   if (accounts.length === 0) {
-    if (hasAny && searching) {
-      elements.emptyTitle.textContent = "没有找到匹配的账号";
-      elements.emptyCopy.textContent = "换一个关键词试试，或者清空搜索查看全部账号。";
-      elements.emptyAddBtn.classList.add("hidden");
+    if (hasAny && (searching || hasGroupFilter)) {
+      elements.emptyTitle.textContent = hasGroupFilter && !searching
+        ? `“${groupFilterLabel(state.selectedGroup)}”中还没有账号`
+        : "没有找到匹配的账号";
+      elements.emptyCopy.textContent = hasGroupFilter && !searching
+        ? "可以给账号设置这个分组，或者切换其他分组查看。"
+        : "换一个关键词试试，或者清空搜索和分组筛选。";
+      elements.emptyAddBtn.classList.toggle("hidden", !(hasGroupFilter && !searching));
+      elements.emptyAddBtn.innerHTML = "";
+      elements.emptyAddBtn.append(icon("plus"), document.createTextNode("添加账号到此分组"));
     } else {
       elements.emptyTitle.textContent = "还没有保存任何账号";
       elements.emptyCopy.textContent = "把常用网站的账号和密码记下来，下一次登录时不用再费力回忆。";
       elements.emptyAddBtn.classList.remove("hidden");
+      elements.emptyAddBtn.innerHTML = "";
+      elements.emptyAddBtn.append(icon("plus"), document.createTextNode("添加第一个账号"));
     }
   }
 }
@@ -990,6 +1520,7 @@ function buildWebsiteCard(website) {
 
   const identity = createElement("div", "website-identity");
   const title = createElement("h3", "website-title", website.title);
+  const linkRow = createElement("div", "website-link-row");
   const linkButton = createElement("button", "website-link");
   linkButton.type = "button";
   linkButton.title = "在默认浏览器中打开";
@@ -998,25 +1529,22 @@ function buildWebsiteCard(website) {
   linkButton.addEventListener("click", () => {
     void openWebsite(website);
   });
-  identity.append(title, linkButton);
+  linkRow.append(
+    linkButton,
+    createCopyButton(`复制 ${website.title} 的网站链接`, () => copyStandaloneWebsite(website)),
+  );
+  identity.append(title, linkRow);
 
   const actions = createElement("div", "card-actions");
-  const editButton = createElement("button", "icon-btn");
-  editButton.type = "button";
-  editButton.title = "编辑网站";
-  editButton.setAttribute("aria-label", `编辑 ${website.title}`);
-  editButton.append(icon("edit"));
-  editButton.addEventListener("click", () => openWebsiteDialog(website));
-
-  const deleteButton = createElement("button", "icon-btn danger-icon");
-  deleteButton.type = "button";
-  deleteButton.title = "删除网站";
-  deleteButton.setAttribute("aria-label", `删除 ${website.title}`);
-  deleteButton.append(icon("trash"));
-  deleteButton.addEventListener("click", () => {
-    void deleteWebsiteFromCard(website);
-  });
-  actions.append(editButton, deleteButton);
+  const copyButton = createIconActionButton("copy", "复制网站链接", () => copyStandaloneWebsite(website));
+  const editButton = createIconActionButton("edit", "编辑网站", () => openWebsiteDialog(website));
+  const deleteButton = createIconActionButton(
+    "trash",
+    "删除网站",
+    () => deleteWebsiteFromCard(website),
+    "icon-btn danger-icon",
+  );
+  actions.append(copyButton, editButton, deleteButton);
   top.append(siteIcon, identity, actions);
 
   const purpose = createElement("p", "website-purpose", website.purpose || "未填写用途");
@@ -1074,6 +1602,7 @@ function openAccountDialog(account = null) {
     elements.accountKicker.textContent = "账号详情";
     elements.accountDialogTitle.textContent = "编辑账号";
     elements.accountName.value = account.name;
+    elements.accountGroup.value = account.group || "";
     elements.accountNotes.value = account.notes;
     state.environmentDrafts = account.environments.map((environment) =>
       createEnvironmentDraft(environment),
@@ -1082,7 +1611,9 @@ function openAccountDialog(account = null) {
   } else {
     elements.accountKicker.textContent = "新条目";
     elements.accountDialogTitle.textContent = "添加账号";
-    state.environmentDrafts = [createEnvironmentDraft({ label: "默认环境" })];
+    elements.accountGroup.value =
+      state.selectedGroup !== null && state.selectedGroup !== "" ? state.selectedGroup : "";
+    state.environmentDrafts = [createEnvironmentDraft()];
     elements.deleteAccountBtn.classList.add("hidden");
   }
   renderEnvironmentEditors();
@@ -1091,11 +1622,537 @@ function openAccountDialog(account = null) {
 }
 
 async function openAccountForEdit(id) {
+  closeDialog(elements.detailDialog);
   try {
     const account = await window.acount.accounts.get(id);
     openAccountDialog(account);
   } catch (error) {
     showToast(error.message || "无法读取这个账号。");
+  }
+}
+
+function resetGroupForm() {
+  if (!elements.groupForm) {
+    return;
+  }
+  elements.groupForm.reset();
+  clearError(elements.groupError);
+  state.editingGroupOriginal = null;
+  elements.groupDialogTitle.textContent = "新建分组";
+  elements.groupDeleteBtn.classList.add("hidden");
+}
+
+function openGroupDialog(group = null) {
+  resetGroupForm();
+  if (group) {
+    state.editingGroupOriginal = group.name;
+    elements.groupDialogTitle.textContent = "编辑分组";
+    elements.groupNameInput.value = group.name;
+    elements.groupDeleteBtn.classList.remove("hidden");
+  }
+  elements.groupDialog.showModal();
+  requestAnimationFrame(() => {
+    elements.groupNameInput.focus();
+    elements.groupNameInput.select();
+  });
+}
+
+async function handleGroupFormSubmit(event) {
+  event.preventDefault();
+  clearError(elements.groupError);
+  const name = elements.groupNameInput.value.trim();
+  if (!name) {
+    showError(elements.groupError, "请填写分组名称。");
+    elements.groupNameInput.focus();
+    return;
+  }
+  if (!window.acount.groups) {
+    return;
+  }
+  setBusy(elements.saveGroupBtn, true, "正在保存…");
+  const original = state.editingGroupOriginal;
+  try {
+    if (original) {
+      const result = await window.acount.groups.rename(original, name);
+      state.accounts = result.accounts;
+      if (
+        state.selectedGroup !== null &&
+        state.selectedGroup.toLocaleLowerCase() === original.toLocaleLowerCase()
+      ) {
+        state.selectedGroup = name;
+      }
+      await loadGroups({ render: false });
+      closeDialog(elements.groupDialog);
+      renderGroupNav();
+      renderAccounts();
+      showToast("分组已重命名");
+    } else {
+      state.groups = await window.acount.groups.create(name);
+      closeDialog(elements.groupDialog);
+      renderGroupNav();
+      showToast("分组已创建");
+    }
+  } catch (error) {
+    showError(elements.groupError, error.message || "保存分组失败，请重试。");
+  } finally {
+    setBusy(elements.saveGroupBtn, false);
+  }
+}
+
+async function handleGroupDelete() {
+  const name = state.editingGroupOriginal;
+  if (!name) {
+    return;
+  }
+  const confirmed = await askConfirm({
+    title: "删除分组？",
+    message: `分组“${name}”将被移除，分组内的账号不会被删除，会移到“未分组”。`,
+    actionLabel: "删除分组",
+  });
+  if (!confirmed) {
+    return;
+  }
+  try {
+    const result = await window.acount.groups.remove(name);
+    state.accounts = result.accounts;
+    if (
+      state.selectedGroup !== null &&
+      state.selectedGroup.toLocaleLowerCase() === name.toLocaleLowerCase()
+    ) {
+      state.selectedGroup = null;
+    }
+    await loadGroups({ render: false });
+    closeDialog(elements.groupDialog);
+    renderGroupNav();
+    renderAccounts();
+    showToast("分组已删除，账号已移到未分组");
+  } catch (error) {
+    showError(elements.groupError, error.message || "删除分组失败，请重试。");
+  }
+}
+
+const TODO_PRIORITY_META = {
+  high: { label: "高优先级", short: "高", tone: "high", rank: 0 },
+  medium: { label: "中优先级", short: "中", tone: "medium", rank: 1 },
+  low: { label: "低优先级", short: "低", tone: "low", rank: 2 },
+};
+
+function localTodayString() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function formatDueLabel(dueDate) {
+  if (!dueDate) {
+    return "";
+  }
+  const today = localTodayString();
+  const now = new Date();
+  const tomorrowDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const tomorrow = `${tomorrowDate.getFullYear()}-${String(tomorrowDate.getMonth() + 1).padStart(2, "0")}-${String(tomorrowDate.getDate()).padStart(2, "0")}`;
+  if (dueDate === today) {
+    return "今天";
+  }
+  if (dueDate === tomorrow) {
+    return "明天";
+  }
+  const [, month, day] = dueDate.split("-");
+  return `${Number(month)}月${Number(day)}日`;
+}
+
+function updateTodoBadge() {
+  const activeCount = state.todos.filter((todo) => !todo.completed).length;
+  elements.todoCount.textContent = String(activeCount);
+}
+
+function visibleTodos() {
+  const today = localTodayString();
+  const priorityRank = (todo) => (TODO_PRIORITY_META[todo.priority] || TODO_PRIORITY_META.medium).rank;
+  return state.todos
+    .filter((todo) => {
+      if (state.todoFilter === "active") {
+        return !todo.completed;
+      }
+      if (state.todoFilter === "today") {
+        return !todo.completed && Boolean(todo.dueDate) && todo.dueDate <= today;
+      }
+      if (state.todoFilter === "completed") {
+        return todo.completed;
+      }
+      return true;
+    })
+    .map((todo, index) => ({ todo, index }))
+    .sort((first, second) => {
+      if (first.todo.completed !== second.todo.completed) {
+        return first.todo.completed ? 1 : -1;
+      }
+      if (state.todoFilter === "active" || state.todoFilter === "all") {
+        return first.index - second.index;
+      }
+      const dueFirst = first.todo.dueDate || "9999-12-31";
+      const dueSecond = second.todo.dueDate || "9999-12-31";
+      if (dueFirst !== dueSecond) {
+        return dueFirst.localeCompare(dueSecond);
+      }
+      const priorityDiff = priorityRank(first.todo) - priorityRank(second.todo);
+      if (priorityDiff !== 0) {
+        return priorityDiff;
+      }
+      return first.index - second.index;
+    })
+    .map((entry) => entry.todo);
+}
+
+function isTodoOrderSortable() {
+  return state.todoFilter === "active" || state.todoFilter === "all";
+}
+
+function buildTodoRow(todo) {
+  const today = localTodayString();
+  const isOverdue = !todo.completed && Boolean(todo.dueDate) && todo.dueDate < today;
+  const isToday = !todo.completed && todo.dueDate === today;
+  const priorityMeta = TODO_PRIORITY_META[todo.priority] || TODO_PRIORITY_META.medium;
+
+  const row = createElement("article", `todo-item${todo.completed ? " is-completed" : ""}`);
+  row.dataset.id = todo.id;
+  row.dataset.priority = priorityMeta.tone;
+
+  const left = createElement("div", "todo-item-main");
+  const handle = createElement("span", "todo-drag-handle");
+  handle.title = "按住拖动排序";
+  handle.setAttribute("aria-hidden", "true");
+  handle.append(icon("grip"));
+  const checkbox = createElement("button", `todo-checkbox${todo.completed ? " checked" : ""}`);
+  checkbox.type = "button";
+  checkbox.setAttribute("role", "checkbox");
+  checkbox.setAttribute("aria-checked", String(todo.completed));
+  checkbox.setAttribute("aria-label", todo.completed ? `标记“${todo.title}”为未完成` : `完成“${todo.title}”`);
+  checkbox.title = todo.completed ? "标记为未完成" : "标记为已完成";
+  checkbox.append(icon("check"));
+  checkbox.addEventListener("click", (event) => {
+    event.stopPropagation();
+    void toggleTodoById(todo.id);
+  });
+
+  const content = createElement("div", "todo-content");
+  const titleRow = createElement("div", "todo-title-line");
+  titleRow.append(createElement("h3", "todo-title", todo.title));
+  titleRow.append(createElement("span", `todo-priority-badge priority-${priorityMeta.tone}`, priorityMeta.label));
+  content.append(titleRow);
+
+  if (todo.notes) {
+    const note = createElement("p", "todo-notes", todo.notes);
+    note.title = todo.notes;
+    content.append(note);
+  }
+
+  const metaRow = createElement("div", "todo-meta-line");
+  if (todo.dueDate) {
+    const due = createElement(
+      "span",
+      `todo-due${isOverdue ? " overdue" : ""}${isToday ? " today" : ""}`,
+    );
+    due.append(icon("calendar"), document.createTextNode(`${isOverdue ? "已逾期 · " : ""}${formatDueLabel(todo.dueDate)}`));
+    metaRow.append(due);
+  }
+  if (todo.completed && todo.completedAt) {
+    metaRow.append(createElement("span", "todo-completed-at", `完成于 ${formatShortDate(todo.completedAt)}`));
+  }
+  if (metaRow.childElementCount > 0) {
+    content.append(metaRow);
+  }
+  left.append(handle, checkbox, content);
+
+  const actions = createElement("div", "todo-item-actions");
+  const editButton = createIconActionButton("edit", "编辑待办", () => openTodoDialog(todo));
+  const deleteButton = createIconActionButton(
+    "trash",
+    "删除待办",
+    () => deleteTodoById(todo.id),
+    "icon-btn danger-icon",
+  );
+  actions.append(editButton, deleteButton);
+
+  row.append(left, actions);
+  row.addEventListener("click", (event) => {
+    if (Date.now() - lastTodoDragEndedAt < 200) {
+      return;
+    }
+    if (event.target.closest("button")) {
+      return;
+    }
+    openTodoDialog(todo);
+  });
+  return row;
+}
+
+function renderTodos() {
+  const items = visibleTodos();
+  const activeTotal = state.todos.filter((todo) => !todo.completed).length;
+  const completedTotal = state.todos.length - activeTotal;
+  const todayDueCount = state.todos.filter(
+    (todo) => !todo.completed && Boolean(todo.dueDate) && todo.dueDate <= localTodayString(),
+  ).length;
+
+  updateTodoBadge();
+  destroyTodosSortable();
+
+  const labels = { active: "待办事项", today: "今天要做", all: "全部待办", completed: "已完成" };
+  elements.todosTitle.textContent = labels[state.todoFilter] || "待办事项";
+  elements.todosSubtitle.textContent =
+    activeTotal > 0
+      ? `进行中 ${activeTotal} 项${todayDueCount > 0 ? ` · 今天及逾期 ${todayDueCount} 项` : ""}${completedTotal > 0 ? ` · 已完成 ${completedTotal} 项` : ""}`
+      : completedTotal > 0
+        ? `已完成全部 ${completedTotal} 项工作，很棒！`
+        : "记录每天要做的工作，逐项打勾完成";
+
+  $$("[data-todo-filter]").forEach((tab) => {
+    const isActive = tab.dataset.todoFilter === state.todoFilter;
+    tab.classList.toggle("active", isActive);
+    tab.setAttribute("aria-selected", String(isActive));
+  });
+
+  elements.todoSummary.textContent =
+    state.todoFilter === "active"
+      ? `共 ${items.length} 项进行中`
+      : state.todoFilter === "completed"
+        ? `已完成 ${items.length} 项`
+        : `显示 ${items.length} 项`;
+
+  elements.clearCompletedBtn.classList.toggle("hidden", completedTotal === 0);
+
+  elements.todoList.replaceChildren(...items.map(buildTodoRow));
+  elements.todoList.classList.toggle("hidden", items.length === 0);
+  elements.todosEmpty.classList.toggle("hidden", items.length !== 0);
+  setupTodosSortable(isTodoOrderSortable() && items.length > 1);
+
+  if (items.length === 0) {
+    const messages = {
+      active: ["当前没有进行中的待办", "在上方输入一条工作待办，回车即可快速加入清单。"],
+      today: ["今天没有到期的工作", "可以添加新待办并设置截止日期，或查看“全部”和“进行中”。"],
+      all: ["还没有任何待办事项", "在上方输入第一条工作待办，开始你的今日清单。"],
+      completed: ["还没有已完成的待办", "勾选待办左侧的圆圈，完成的记录会出现在这里。"],
+    };
+    const [title, copy] = messages[state.todoFilter] || messages.active;
+    elements.todoEmptyTitle.textContent = title;
+    elements.todoEmptyCopy.textContent = copy;
+  }
+}
+
+function destroyTodosSortable() {
+  if (todosSortable) {
+    todosSortable.destroy();
+    todosSortable = null;
+  }
+}
+
+function setupTodosSortable(enabled) {
+  destroyTodosSortable();
+  if (!enabled || typeof window.Sortable !== "function") {
+    return;
+  }
+  todosSortable = new window.Sortable(elements.todoList, {
+    animation: 180,
+    easing: "cubic-bezier(0.2, 0, 0, 1)",
+    ghostClass: "todo-item--ghost",
+    dragClass: "todo-item--drag",
+    fallbackClass: "todo-item--fallback",
+    handle: ".todo-drag-handle",
+    filter: "button, input, textarea, select, a",
+    preventOnFilter: false,
+    forceFallback: true,
+    fallbackOnBody: true,
+    fallbackTolerance: 6,
+    onStart() {
+      lastTodoDragEndedAt = Date.now();
+      document.body.classList.add("todo-sorting");
+    },
+    onEnd(event) {
+      lastTodoDragEndedAt = Date.now();
+      document.body.classList.remove("todo-sorting");
+      if (event.oldIndex === event.newIndex) {
+        return;
+      }
+      const visibleIds = $$(".todo-item", elements.todoList).map((item) => item.dataset.id);
+      const visibleSet = new Set(visibleIds);
+      let cursor = 0;
+      const nextIds = state.todos.map((todo) =>
+        visibleSet.has(todo.id) ? visibleIds[cursor++] : todo.id,
+      );
+      void persistTodoOrder(nextIds);
+    },
+  });
+}
+
+async function persistTodoOrder(orderedIds) {
+  const previous = state.todos;
+  const byId = new Map(state.todos.map((todo) => [todo.id, todo]));
+  const next = orderedIds.map((id) => byId.get(id));
+  if (next.some((todo) => !todo)) {
+    renderTodos();
+    return;
+  }
+  state.todos = next;
+  renderTodos();
+  const revision = ++todoOrderRevision;
+  try {
+    const todos = await window.acount.todos.reorder(orderedIds);
+    if (revision !== todoOrderRevision || state.screen !== "vault") {
+      return;
+    }
+    state.todos = todos;
+    renderTodos();
+  } catch (error) {
+    if (revision !== todoOrderRevision) {
+      return;
+    }
+    state.todos = previous;
+    renderTodos();
+    showToast(error.message || "待办排序保存失败。");
+  }
+}
+
+async function createTodoFromQuickForm(event) {
+  event.preventDefault();
+  if (!window.acount.todos) {
+    return;
+  }
+  const title = elements.todoQuickTitle.value.trim();
+  if (!title) {
+    elements.todoQuickTitle.focus();
+    return;
+  }
+  const input = {
+    title,
+    priority: elements.todoQuickPriority.value || "medium",
+    dueDate: elements.todoQuickDue.value || "",
+    notes: "",
+  };
+  try {
+    state.todos = await window.acount.todos.create(input);
+    elements.todoQuickTitle.value = "";
+    elements.todoQuickDue.value = "";
+    if (state.todoFilter === "completed") {
+      state.todoFilter = "active";
+    }
+    renderTodos();
+    showToast("已添加待办事项");
+    elements.todoQuickTitle.focus();
+  } catch (error) {
+    showToast(error.message || "添加待办失败。");
+  }
+}
+
+async function toggleTodoById(id) {
+  if (!window.acount.todos) {
+    return;
+  }
+  try {
+    state.todos = await window.acount.todos.toggle(id);
+    renderTodos();
+  } catch (error) {
+    showToast(error.message || "更新待办状态失败。");
+  }
+}
+
+async function deleteTodoById(id) {
+  const todo = state.todos.find((item) => item.id === id);
+  if (!todo) {
+    return;
+  }
+  const confirmed = await askConfirm({
+    title: "删除待办事项？",
+    message: `“${todo.title}”将被删除，无法恢复。`,
+    actionLabel: "确认删除",
+  });
+  if (!confirmed) {
+    return;
+  }
+  try {
+    state.todos = await window.acount.todos.remove(todo.id);
+    closeDialog(elements.todoDialog);
+    renderTodos();
+    showToast("待办已删除");
+  } catch (error) {
+    showToast(error.message || "删除待办失败。");
+  }
+}
+
+function openTodoDialog(todo = null) {
+  resetTodoForm();
+  if (todo) {
+    state.editingTodoId = todo.id;
+    elements.todoKicker.textContent = todo.completed ? "已完成事项" : "编辑待办";
+    elements.todoDialogTitle.textContent = "编辑待办";
+    elements.todoTitleInput.value = todo.title;
+    elements.todoPriorityInput.value = TODO_PRIORITY_META[todo.priority] ? todo.priority : "medium";
+    elements.todoDueInput.value = todo.dueDate || "";
+    elements.todoNotesInput.value = todo.notes || "";
+    elements.todoDeleteBtn.classList.remove("hidden");
+  } else {
+    if (state.todoFilter === "today") {
+      elements.todoDueInput.value = localTodayString();
+    }
+  }
+  elements.todoDialog.showModal();
+  requestAnimationFrame(() => elements.todoTitleInput.focus());
+}
+
+async function submitTodoForm(event) {
+  event.preventDefault();
+  clearError(elements.todoError);
+  const input = {
+    title: elements.todoTitleInput.value.trim(),
+    priority: elements.todoPriorityInput.value || "medium",
+    dueDate: elements.todoDueInput.value || "",
+    notes: elements.todoNotesInput.value,
+  };
+  if (!input.title) {
+    showError(elements.todoError, "请填写待办内容。");
+    elements.todoTitleInput.focus();
+    return;
+  }
+  setBusy(elements.saveTodoBtn, true, "正在保存…");
+  const wasEditing = Boolean(state.editingTodoId);
+  try {
+    state.todos = wasEditing
+      ? await window.acount.todos.update(state.editingTodoId, input)
+      : await window.acount.todos.create(input);
+    closeDialog(elements.todoDialog);
+    if (!wasEditing && state.todoFilter === "completed") {
+      state.todoFilter = "active";
+    }
+    renderTodos();
+    showToast(wasEditing ? "待办已更新" : "待办已添加");
+  } catch (error) {
+    showError(elements.todoError, error.message || "保存失败，请重试。");
+  } finally {
+    setBusy(elements.saveTodoBtn, false);
+  }
+}
+
+async function clearCompletedTodos() {
+  const completedCount = state.todos.filter((todo) => todo.completed).length;
+  if (completedCount === 0) {
+    return;
+  }
+  const confirmed = await askConfirm({
+    title: "清理已完成的待办？",
+    message: `将从清单中移除全部 ${completedCount} 条已完成记录，此操作无法恢复。`,
+    actionLabel: "清理记录",
+  });
+  if (!confirmed) {
+    return;
+  }
+  try {
+    state.todos = await window.acount.todos.clearCompleted();
+    renderTodos();
+    showToast(`已清理 ${completedCount} 条已完成记录`);
+  } catch (error) {
+    showToast(error.message || "清理失败，请重试。");
   }
 }
 
@@ -1252,7 +2309,7 @@ function bindEvents() {
         return;
       }
     }
-    setBusy(elements.toggleRequirePasswordBtn, true, "正在更新…");
+    elements.toggleRequirePasswordBtn.disabled = true;
     try {
       const nextState = await window.acount.security.setRequirePassword(nextRequirePassword);
       setSecurityState(nextState);
@@ -1260,7 +2317,7 @@ function bindEvents() {
     } catch (error) {
       showToast(error.message || "设置失败，请重试。");
     } finally {
-      setBusy(elements.toggleRequirePasswordBtn, false);
+      elements.toggleRequirePasswordBtn.disabled = false;
       updateSecurityUi();
     }
   });
@@ -1283,7 +2340,13 @@ function bindEvents() {
   });
 
   elements.restoreFromLock.addEventListener("click", chooseAndImportBackup);
-  elements.importBackupBtn.addEventListener("click", chooseAndImportBackup);
+  elements.importBackupBtn.addEventListener("click", () => {
+    closeDialog(elements.settingsDialog);
+    void chooseAndImportBackup();
+  });
+  elements.openSettingsBtn.addEventListener("click", () => {
+    elements.settingsDialog.showModal();
+  });
 
   elements.resetFromLock.addEventListener("click", () => {
     elements.resetForm.reset();
@@ -1331,10 +2394,12 @@ function bindEvents() {
   elements.lockBtn.addEventListener("click", lockVault);
 
   elements.navAccounts.addEventListener("click", () => {
-    if (state.activeView === "accounts") {
+    if (state.activeView === "accounts" && state.selectedGroup === null) {
       return;
     }
+    state.selectedGroup = null;
     setActiveView("accounts");
+    renderGroupNav();
     renderAccounts();
   });
 
@@ -1343,6 +2408,40 @@ function bindEvents() {
       return;
     }
     setActiveView("websites");
+  });
+
+  elements.navTodos.addEventListener("click", () => {
+    setActiveView("todos");
+  });
+
+  elements.addTodoBtn.addEventListener("click", () => openTodoDialog());
+  elements.todoQuickForm.addEventListener("submit", (event) => {
+    void createTodoFromQuickForm(event);
+  });
+  elements.todoForm.addEventListener("submit", (event) => {
+    void submitTodoForm(event);
+  });
+  elements.todoDeleteBtn.addEventListener("click", () => {
+    if (state.editingTodoId) {
+      void deleteTodoById(state.editingTodoId);
+    }
+  });
+  elements.clearCompletedBtn.addEventListener("click", () => {
+    void clearCompletedTodos();
+  });
+  $$("[data-todo-filter]").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      state.todoFilter = tab.dataset.todoFilter || "active";
+      renderTodos();
+    });
+  });
+
+  elements.navUngrouped.addEventListener("click", () => toggleGroupFilter(""));
+  elements.clearGroupFilterBtn.addEventListener("click", () => setGroupFilter(null));
+  elements.addGroupBtn.addEventListener("click", () => openGroupDialog());
+  elements.groupForm.addEventListener("submit", handleGroupFormSubmit);
+  elements.groupDeleteBtn.addEventListener("click", () => {
+    void handleGroupDelete();
   });
 
   elements.searchInput.addEventListener("input", () => {
@@ -1383,6 +2482,7 @@ function bindEvents() {
     }));
     const input = {
       name: elements.accountName.value,
+      group: elements.accountGroup.value,
       environments,
       notes: elements.accountNotes.value,
     };
@@ -1392,19 +2492,12 @@ function bindEvents() {
       return;
     }
     if (environments.length === 0) {
-      showError(elements.accountError, "请至少添加一个环境。");
+      showError(elements.accountError, "请至少添加一组凭据。");
       return;
     }
-    const blankIndex = environments.findIndex((environment) => !environment.label.trim());
-    if (blankIndex !== -1) {
-      showError(elements.accountError, "请填写每个环境的名称。");
-      const inputElement = $$(".environment-label-input", elements.environmentList)[blankIndex];
-      if (inputElement) {
-        inputElement.focus();
-      }
-      return;
-    }
-    const labels = environments.map((environment) => environment.label.trim().toLocaleLowerCase());
+    const labels = environments
+      .map((environment) => environment.label.trim().toLocaleLowerCase())
+      .filter(Boolean);
     if (new Set(labels).size !== labels.length) {
       showError(elements.accountError, "同一账号下的环境名称不能重复。");
       return;
@@ -1418,6 +2511,8 @@ function bindEvents() {
       closeDialog(elements.accountDialog);
       state.accounts = accounts;
       clearHiddenPasswords();
+      await loadGroups({ render: false });
+      renderGroupNav();
       renderAccounts();
       showToast(wasEditing ? "账号已更新" : "账号已保存");
     } catch (error) {
@@ -1482,6 +2577,8 @@ function bindEvents() {
       closeDialog(elements.accountDialog);
       state.accounts = accounts;
       clearHiddenPasswords();
+      await loadGroups({ render: false });
+      renderGroupNav();
       renderAccounts();
       showToast("账号已删除");
     } catch (error) {
@@ -1492,6 +2589,7 @@ function bindEvents() {
   });
 
   elements.changePasswordBtn.addEventListener("click", () => {
+    closeDialog(elements.settingsDialog);
     elements.passwordForm.reset();
     clearError(elements.passwordError);
     updateStrength(elements.newMasterPassword, elements.passwordStrength);
@@ -1608,6 +2706,23 @@ function bindEvents() {
   });
 
   elements.accountDialog.addEventListener("close", resetAccountForm);
+  elements.detailEditBtn.addEventListener("click", () => {
+    if (state.detailAccountId) {
+      void openAccountForEdit(state.detailAccountId);
+    }
+  });
+  elements.detailDeleteBtn.addEventListener("click", () => {
+    if (state.detailAccountId) {
+      void deleteAccountById(state.detailAccountId);
+    }
+  });
+  elements.detailDialog.addEventListener("close", () => {
+    state.detailAccountId = null;
+    state.detailHiddenPasswords.clear();
+    elements.detailBody.replaceChildren();
+  });
+  elements.groupDialog.addEventListener("close", resetGroupForm);
+  elements.todoDialog.addEventListener("close", resetTodoForm);
   elements.websiteDialog.addEventListener("close", resetWebsiteForm);
   elements.passwordDialog.addEventListener("close", () => {
     elements.passwordForm.reset();
@@ -1634,12 +2749,14 @@ function bindEvents() {
       lockVault();
     } else if (key === "k" && state.activeView === "accounts") {
       event.preventDefault();
+      setGroupFilter(null);
       elements.searchInput.focus();
     }
   });
 
   window.addEventListener("pointerdown", markActivity, { passive: true });
   window.addEventListener("keydown", markActivity, { passive: true });
+  window.addEventListener("resize", updateAccountGridColumns);
 }
 
 async function initialize() {
@@ -1653,6 +2770,10 @@ async function initialize() {
   const shortcut = $("#lock-btn kbd");
   if (shortcut) {
     shortcut.textContent = window.acount.platform === "darwin" ? "⌘ L" : "Ctrl+L";
+  }
+  const searchShortcut = $(".search-shortcut");
+  if (searchShortcut) {
+    searchShortcut.textContent = window.acount.platform === "darwin" ? "⌘K" : "Ctrl+K";
   }
   bindEvents();
 

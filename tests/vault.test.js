@@ -290,3 +290,141 @@ test("validates account fields", async (t) => {
     (error) => error.code === "WEAK_PASSWORD",
   );
 });
+
+test("supports password-only credentials, groups, and subset reordering", async (t) => {
+  const store = await tempVault(t);
+  await store.create(MASTER);
+
+  await store.createAccount({
+    name: "仅密码账号",
+    group: "个人",
+    environments: [{ label: "", username: "", password: "only-pass-1", website: "" }],
+  });
+  await store.createAccount({
+    name: "工作账号",
+    group: "工作",
+    environments: [{ label: "", username: "work-user", password: "work-pass", website: "" }],
+  });
+  await store.createAccount({
+    name: "无分组账号",
+    environments: [{ label: "测试环境", username: "", password: "ungrouped-pass", website: "https://test.example" }],
+  });
+
+  const groups = store.listGroups();
+  assert.deepEqual(
+    [...groups].sort((a, b) => a.name.localeCompare(b.name, "zh-CN")),
+    [{ name: "个人", count: 1 }, { name: "工作", count: 1 }],
+  );
+  assert.equal(store.listAccounts("个人").length, 1);
+  assert.equal(store.listAccounts("only-pass-1").length, 0);
+
+  const before = store.listAccounts();
+  const groupA = before.find((item) => item.name === "仅密码账号");
+  const groupC = before.find((item) => item.name === "无分组账号");
+  assert.equal(groupA.group, "个人");
+  assert.equal(groupA.environments[0].label, "");
+  assert.equal(groupC.group, "");
+
+  const reordered = await store.reorderAccounts([groupC.id, groupA.id]);
+  assert.deepEqual(
+    reordered.map((item) => item.name),
+    ["无分组账号", "工作账号", "仅密码账号"],
+  );
+  await assert.rejects(
+    () => store.reorderAccounts([]),
+    (error) => error.code === "INVALID_INPUT",
+  );
+
+  await store.createGroup("银行");
+  const renamed = await store.renameGroup("个人", "私人");
+  assert.deepEqual(
+    renamed.groups.map((item) => item.name).sort((a, b) => a.localeCompare(b, "zh-CN")),
+    ["工作", "私人", "银行"],
+  );
+  const afterDeleteGroup = await store.deleteGroup("银行");
+  assert.equal(afterDeleteGroup.groups.some((item) => item.name === "银行"), false);
+  assert.equal(afterDeleteGroup.accounts.find((item) => item.name === "仅密码账号").group, "私人");
+
+  store.lock();
+  const reopened = new VaultStore(store.filePath);
+  await reopened.unlock(MASTER);
+  assert.equal(reopened.getAccount(groupA.id).group, "私人");
+  assert.equal(reopened.getAccount(groupA.id).environments[0].password, "only-pass-1");
+  assert.deepEqual(
+    reopened.listAccounts().map((item) => item.name),
+    ["无分组账号", "工作账号", "仅密码账号"],
+  );
+});
+
+test("stores encrypted todos with priorities, due dates, completion and ordering", async (t) => {
+  const store = await tempVault(t);
+  await store.create(MASTER);
+  await store.createAccount(SAMPLE);
+
+  let todos = await store.createTodo({ title: "整理周报", priority: "high", dueDate: "2026-12-25", notes: "周五前发出去" });
+  assert.equal(todos.length, 1);
+  assert.equal(todos[0].completed, false);
+  assert.equal(todos[0].priority, "high");
+  todos = await store.createTodo({ title: "回复客户邮件" });
+  assert.equal(todos[0].title, "回复客户邮件");
+  assert.equal(todos[0].priority, "medium");
+  todos = await store.createTodo({ title: "预约会议室", priority: "low", dueDate: "" });
+  assert.equal(todos.length, 3);
+
+  const raw = await fs.readFile(store.filePath, "utf8");
+  assert.equal(raw.includes("整理周报"), false);
+  assert.equal(raw.includes("周五前发出去"), false);
+  assert.equal(raw.includes("回复客户邮件"), false);
+
+  const firstId = todos[2].id;
+  todos = await store.toggleTodo(firstId);
+  const toggled = todos.find((todo) => todo.id === firstId);
+  assert.equal(toggled.completed, true);
+  assert.ok(toggled.completedAt);
+  // Account data is preserved when mutating todos.
+  assert.equal(store.listAccounts().length, 1);
+
+  todos = await store.updateTodo(todos[0].id, {
+    title: "回复客户重要邮件",
+    priority: "high",
+    dueDate: "2026-12-24",
+    notes: "附带报价单",
+  });
+  assert.equal(todos[0].title, "回复客户重要邮件");
+
+  const activeIds = store
+    .listTodos()
+    .filter((todo) => !todo.completed)
+    .map((todo) => todo.id)
+    .reverse();
+  todos = await store.reorderTodos(activeIds);
+  assert.deepEqual(
+    todos.filter((todo) => !todo.completed).map((todo) => todo.id),
+    activeIds,
+  );
+
+  store.lock();
+  const reopened = new VaultStore(store.filePath);
+  await reopened.unlock(MASTER);
+  assert.equal(reopened.listTodos().length, 3);
+  assert.equal(reopened.listTodos().filter((todo) => todo.completed).length, 1);
+
+  todos = await reopened.clearCompletedTodos();
+  assert.equal(todos.length, 2);
+  assert.equal(todos.every((todo) => !todo.completed), true);
+  todos = await reopened.deleteTodo(todos[0].id);
+  assert.equal(todos.length, 1);
+
+  await assert.rejects(
+    () => reopened.createTodo({ title: "", priority: "medium" }),
+    (error) => error.code === "INVALID_INPUT",
+  );
+  await assert.rejects(
+    () => reopened.createTodo({ title: "错误日期", dueDate: "2026-02-30" }),
+    (error) => error.code === "INVALID_INPUT",
+  );
+  await assert.rejects(
+    () => reopened.createTodo({ title: "错误优先级", priority: "urgent" }),
+    (error) => error.code === "INVALID_INPUT",
+  );
+});
