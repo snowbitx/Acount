@@ -18,6 +18,7 @@ const {
 const { VaultError, VaultStore } = require("./vault");
 
 const APP_NAME = "Acount";
+const BRAND_NAME = "Coffer";
 const AUTO_LOCK_MS = 10 * 60 * 1000;
 const CLIPBOARD_CLEAR_MS = 30 * 1000;
 
@@ -406,7 +407,7 @@ function registerIpcHandlers() {
       throw new VaultError("TOUCH_ID_UNAVAILABLE", "这台设备当前无法使用 Touch ID 解锁。");
     }
     store.requireUnlocked();
-    await promptTouchId("启用 Touch ID 解锁 Acount");
+    await promptTouchId(`启用 Touch ID 解锁 ${BRAND_NAME}`);
     await storeCurrentSessionKeyForTouchId();
     return getTouchIdState();
   });
@@ -424,7 +425,7 @@ function registerIpcHandlers() {
     if (!blob) {
       throw new VaultError("TOUCH_ID_NOT_ENABLED", "尚未启用 Touch ID 解锁，请先用主密码解锁。");
     }
-    await promptTouchId("解锁 Acount 保险库");
+    await promptTouchId(`解锁 ${BRAND_NAME} 保险库`);
     let decoded;
     let key;
     try {
@@ -812,7 +813,7 @@ function buildApplicationMenu() {
   }
   const template = [
     {
-      label: APP_NAME,
+      label: BRAND_NAME,
       submenu: [
         { role: "about" },
         { type: "separator" },
@@ -857,7 +858,7 @@ function createWindow() {
     minWidth: 980,
     minHeight: 620,
     show: false,
-    title: APP_NAME,
+    title: BRAND_NAME,
     backgroundColor: "#101828",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
