@@ -9,7 +9,13 @@ const state = {
   activeView: "accounts",
   theme: "light",
   touchId: { supported: false, enabled: false, autoEnable: true },
-  security: { requirePassword: true, autoUnlockAvailable: false, autoUnlockReady: false },
+  security: {
+    requirePassword: true,
+    idleAutoLock: false,
+    lockOnSystemLock: false,
+    autoUnlockAvailable: false,
+    autoUnlockReady: false,
+  },
   touchIdAutoAttempted: false,
   touchIdAutoUnlockAttempted: false,
   accounts: [],
@@ -174,6 +180,8 @@ const elements = {
   settingsDialog: $("#settings-dialog"),
   openSettingsBtn: $("#open-settings-btn"),
   toggleRequirePasswordBtn: $("#toggle-require-password-btn"),
+  toggleIdleLockBtn: $("#toggle-idle-lock-btn"),
+  toggleSystemLockBtn: $("#toggle-system-lock-btn"),
   accountDialog: $("#account-dialog"),
   accountForm: $("#account-form"),
   accountKicker: $("#account-kicker"),
@@ -358,6 +366,12 @@ function setTouchIdState(touchId) {
 function updateSecurityUi() {
   const { requirePassword, autoUnlockReady } = state.security;
   elements.toggleRequirePasswordBtn.setAttribute("aria-checked", String(requirePassword));
+  if (elements.toggleIdleLockBtn) {
+    elements.toggleIdleLockBtn.setAttribute("aria-checked", String(Boolean(state.security.idleAutoLock)));
+  }
+  if (elements.toggleSystemLockBtn) {
+    elements.toggleSystemLockBtn.setAttribute("aria-checked", String(Boolean(state.security.lockOnSystemLock)));
+  }
   const toggleLabel = requirePassword
     ? "每次打开需验证：已开启"
     : "每次打开需验证：已关闭，将免密启动";
@@ -372,6 +386,8 @@ function updateSecurityUi() {
 function setSecurityState(security) {
   state.security = {
     requirePassword: !security || security.requirePassword !== false,
+    idleAutoLock: Boolean(security && security.idleAutoLock),
+    lockOnSystemLock: Boolean(security && security.lockOnSystemLock),
     autoUnlockAvailable: Boolean(security && security.autoUnlockAvailable),
     autoUnlockReady: Boolean(security && security.autoUnlockReady),
   };
@@ -2987,7 +3003,7 @@ function bindEvents() {
       const confirmed = await askConfirm({
         title: "关闭每次验证？",
         message:
-          "关闭后，启动应用会使用系统钥匙串免密自动解锁，并停用闲置自动锁定。手动锁定或系统锁屏后，可点击“免密解锁”，无需输入主密码。",
+          "关闭后，启动、系统锁屏恢复以及自动锁定后的解锁都会通过系统凭据保护自动完成，不再要求手动点解锁。",
         actionLabel: "关闭验证",
       });
       if (!confirmed) {
@@ -3005,6 +3021,33 @@ function bindEvents() {
       elements.toggleRequirePasswordBtn.disabled = false;
       updateSecurityUi();
     }
+  });
+
+  async function toggleLockPreference(key, button) {
+    const nextValue = !state.security[key];
+    button.disabled = true;
+    try {
+      const nextState = await window.acount.security.setLockPreferences({ [key]: nextValue });
+      setSecurityState(nextState);
+      if (key === "idleAutoLock") {
+        showToast(nextValue ? "已开启闲置 10 分钟自动锁定" : "已关闭闲置自动锁定，将保持解锁");
+      } else {
+        showToast(nextValue ? "已开启系统锁屏/睡眠时锁定" : "已关闭系统锁屏/睡眠时锁定");
+      }
+    } catch (error) {
+      showToast(error.message || "设置失败，请重试。");
+    } finally {
+      button.disabled = false;
+      updateSecurityUi();
+    }
+  }
+
+  elements.toggleIdleLockBtn?.addEventListener("click", (event) => {
+    void toggleLockPreference("idleAutoLock", event.currentTarget);
+  });
+
+  elements.toggleSystemLockBtn?.addEventListener("click", (event) => {
+    void toggleLockPreference("lockOnSystemLock", event.currentTarget);
   });
 
   elements.toggleTouchIdBtn.addEventListener("click", async () => {
@@ -3535,9 +3578,15 @@ async function initialize() {
   }
   bindEvents();
 
-  window.acount.vault.onLocked(({ reason }) => {
+  window.acount.vault.onLocked(async ({ reason }) => {
     if (reason === "reset") {
       return;
+    }
+    if (reason !== "manual" && state.security.requirePassword === false && state.security.autoUnlockReady) {
+      const resumed = await tryAutoUnlock(true);
+      if (resumed) {
+        return;
+      }
     }
     if (state.screen !== "lock") {
       showLock();

@@ -16,6 +16,10 @@ const {
   systemPreferences,
 } = require("electron");
 const { VaultError, VaultStore } = require("./vault");
+const {
+  shouldRunIdleTimer,
+  shouldLockForPowerEvent,
+} = require("./security-policy");
 
 const APP_NAME = "Acount";
 const BRAND_NAME = "Coffer";
@@ -38,6 +42,7 @@ let clipboardDigest = null;
 let pendingImportPath = null;
 let quitting = false;
 let requirePasswordOnUnlock = true;
+let cachedPreferences = null;
 
 const singleInstanceLock = app.requestSingleInstanceLock();
 
@@ -70,8 +75,12 @@ async function readPreferences() {
   try {
     const raw = await fs.readFile(preferencesFilePath(), "utf8");
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    const prefs =
+      parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    cachedPreferences = prefs;
+    return prefs;
   } catch {
+    cachedPreferences = {};
     return {};
   }
 }
@@ -99,6 +108,7 @@ async function updatePreferences(patch) {
     }
   }
   await writePreferences(next);
+  cachedPreferences = next;
   return next;
 }
 
@@ -183,11 +193,14 @@ async function autoUnlockSupported() {
 
 async function getSecurityState() {
   const [supported, preferences] = await Promise.all([autoUnlockSupported(), readPreferences()]);
+  cachedPreferences = preferences;
   const requirePassword = preferences.requirePasswordOnUnlock !== false;
   requirePasswordOnUnlock = requirePassword;
   const blob = preferences.deviceAutoUnlockBlob;
   return {
     requirePassword,
+    idleAutoLock: preferences.idleAutoLock === true,
+    lockOnSystemLock: preferences.lockOnSystemLock === true,
     autoUnlockAvailable: supported,
     autoUnlockReady:
       supported &&
@@ -247,7 +260,13 @@ function resetAutoLock() {
     clearTimeout(autoLockTimer);
     autoLockTimer = null;
   }
-  if (store && store.isUnlocked() && requirePasswordOnUnlock) {
+  if (
+    store &&
+    shouldRunIdleTimer({
+      unlocked: store.isUnlocked(),
+      preferences: cachedPreferences || { idleAutoLock: false },
+    })
+  ) {
     autoLockTimer = setTimeout(() => lockVault("idle"), AUTO_LOCK_MS);
   }
 }
@@ -494,6 +513,21 @@ function registerIpcHandlers() {
     store.requireUnlocked();
     await storeSessionKeyForAutoUnlock(true);
     requirePasswordOnUnlock = false;
+    resetAutoLock();
+    return getSecurityState();
+  });
+
+  registerHandler("security:set-lock-preferences", async (patch) => {
+    const clean = {};
+    if (patch && typeof patch.idleAutoLock === "boolean") {
+      clean.idleAutoLock = patch.idleAutoLock;
+    }
+    if (patch && typeof patch.lockOnSystemLock === "boolean") {
+      clean.lockOnSystemLock = patch.lockOnSystemLock;
+    }
+    if (Object.keys(clean).length > 0) {
+      await updatePreferences(clean);
+    }
     resetAutoLock();
     return getSecurityState();
   });
@@ -897,8 +931,16 @@ app.whenReady().then(() => {
   buildApplicationMenu();
   createWindow();
 
-  powerMonitor.on("lock-screen", () => lockVault("system-lock"));
-  powerMonitor.on("suspend", () => lockVault("suspend"));
+  powerMonitor.on("lock-screen", () => {
+    if (shouldLockForPowerEvent("lock-screen", cachedPreferences)) {
+      lockVault("system-lock");
+    }
+  });
+  powerMonitor.on("suspend", () => {
+    if (shouldLockForPowerEvent("suspend", cachedPreferences)) {
+      lockVault("suspend");
+    }
+  });
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {

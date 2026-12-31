@@ -922,9 +922,27 @@
           <div class="settings-row">
             <div class="settings-row-info">
               <strong>每次打开需验证</strong>
-              <p>关闭后使用系统钥匙串免密启动，并停用闲置自动锁定</p>
+              <p>关闭后使用系统凭据保护自动解锁，不再弹出主密码输入框</p>
             </div>
             <button class="switch-only" id="toggle-require-password-btn" type="button" role="switch" aria-checked="true" aria-label="每次打开需验证">
+              <span class="toggle-switch" aria-hidden="true"><i></i></span>
+            </button>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-info">
+              <strong>闲置 10 分钟自动锁定</strong>
+              <p>开启后长时间未操作会锁定；默认关闭，保持常驻解锁</p>
+            </div>
+            <button class="switch-only" id="toggle-idle-lock-btn" type="button" role="switch" aria-checked="false" aria-label="闲置 10 分钟自动锁定">
+              <span class="toggle-switch" aria-hidden="true"><i></i></span>
+            </button>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-info">
+              <strong>系统锁屏 / 睡眠时锁定</strong>
+              <p>默认关闭：Win+L、休眠唤醒后直接保持可用（免密模式下即使锁定也会自动解开）</p>
+            </div>
+            <button class="switch-only" id="toggle-system-lock-btn" type="button" role="switch" aria-checked="false" aria-label="系统锁屏或睡眠时锁定">
               <span class="toggle-switch" aria-hidden="true"><i></i></span>
             </button>
           </div>

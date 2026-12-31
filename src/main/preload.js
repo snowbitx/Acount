@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld("acount", {
   },
   security: {
     setRequirePassword: (required) => invoke("security:set-require-password", required),
+    setLockPreferences: (patch) => invoke("security:set-lock-preferences", patch),
   },
   vault: {
     status: () => invoke("vault:status"),
