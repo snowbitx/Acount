@@ -73,6 +73,10 @@ pnpm test
 
 同目录的 `preferences.json` 只保存主题、Touch ID 偏好与（启用时的）加密后的设备解锁凭据。
 
+### macOS 原生版（Rust 核心 + SwiftUI 界面）
+
+`mac-native/` 下提供体积更小的 macOS 原生客户端（约 5.6 MB），与 Electron 版保险库格式完全兼容。构建说明见 [mac-native/README.md](mac-native/README.md)。
+
 ## 打包
 
 ```bash

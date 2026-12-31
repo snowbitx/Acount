@@ -7,3 +7,6 @@ build/icon.iconset/
 *.log
 *.tmp
 .tmp-*/
+dist-native/
+mac-native/core/target/
+mac-native/core/.cargo/
